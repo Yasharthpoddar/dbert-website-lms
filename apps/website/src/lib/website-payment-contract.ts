@@ -1,13 +1,15 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-const PROGRAM_AMOUNTS = {
-  incubation_caution_deposit: 49900,
-  caution_deposit: 49900,
-  incubation_balance_1500: 150000,
-  incubation_full_1999: 199900,
-  certification_verification: 29900,
-  fellowship: 49900,
-  launchpad: 49900,
+import { PRICING_CONFIG } from '../config/pricing.config.ts';
+
+const PROGRAM_FEES_INR = {
+  incubation_caution_deposit: PRICING_CONFIG.cautionDeposit,
+  caution_deposit: PRICING_CONFIG.cautionDeposit,
+  incubation_balance_1500: PRICING_CONFIG.balancePayable,
+  incubation_full_1999: PRICING_CONFIG.fellowshipFee,
+  fellowship: PRICING_CONFIG.fellowshipFee,
+  launchpad: PRICING_CONFIG.launchpadFee,
+  accelerate: PRICING_CONFIG.accelerateFee,
 };
 
 export class WebsitePaymentError extends Error {
@@ -20,8 +22,8 @@ export class WebsitePaymentError extends Error {
 }
 
 export function websiteProgramAmount(programName: string): number {
-  const key = programName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_');
-  return Object.hasOwn(PROGRAM_AMOUNTS, key) ? PROGRAM_AMOUNTS[key as keyof typeof PROGRAM_AMOUNTS] : 0;
+  const key = programName.trim().toLowerCase().replace(/^dbert[\s_-]+/, '').replace(/[^a-z0-9]+/g, '_');
+  return Object.hasOwn(PROGRAM_FEES_INR, key) ? 100 * PROGRAM_FEES_INR[key as keyof typeof PROGRAM_FEES_INR] : 0;
 }
 
 export function signWebsitePayment(payload: string | Buffer, secret: string): string {

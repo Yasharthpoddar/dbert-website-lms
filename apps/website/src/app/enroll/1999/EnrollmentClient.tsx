@@ -1,12 +1,13 @@
 'use client';
 
-import React, { useState, useEffect, useSyncExternalStore } from 'react';
+import React, { useState, useEffect, useCallback, useSyncExternalStore } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import s from './enroll.module.css';
 import { PRICING_CONFIG, formatINR } from '@/config/pricing.config';
 import { getNextCohortStandup } from '@/lib/cohortCalendar';
 import { trackEvent } from '@/lib/analytics';
+import { ENROLLMENT_TRACKS, enrollmentTrack } from '@/lib/enrollment-tracks';
 import AITrustBanner from '@/components/common/AITrustBanner';
 
 interface CandidateData {
@@ -51,17 +52,6 @@ interface ApprovedRecord {
   batchStartDisplay: string;
 }
 
-const DOMAIN_OPTIONS = [
-  'Data Analyst',
-  'Artificial Intelligence (AI) & Machine Learning (ML)',
-  'Full Stack Web Development',
-  'Python Automation & Scripting',
-  'Mobile App Development (Android/iOS)',
-  'Cybersecurity & Ethical Hacking',
-  'Cloud Computing & DevOps',
-  'Digital Marketing & Business Branding',
-  'Embedded Systems & IoT'
-];
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const balanceAmount = formatINR(PRICING_CONFIG.balancePayable);
 
@@ -80,10 +70,7 @@ export default function EnrollmentClient() {
   const paramQuery = searchParams.get('q') || paramCertId || paramEmail || '';
   const isLegacyRedirect = Boolean(paramCertId) && !isRejoin;
 
-  const resolvedInitialDomain =
-    DOMAIN_OPTIONS.find(d => d.toLowerCase() === paramDomain.toLowerCase()) ||
-    paramDomain ||
-    'Data Analyst';
+  const resolvedInitialDomain = paramDomain ? enrollmentTrack(paramDomain) : 'Data Analyst';
 
   // Lookup State
   const [lookupQuery, setLookupQuery] = useState(paramQuery);
@@ -136,7 +123,7 @@ export default function EnrollmentClient() {
     () => 'desktop' as const
   );
 
-  const applyCandidateRecord = (data: any, q: string) => {
+  const applyCandidateRecord = useCallback((data: any, q: string) => {
     if (data.found && data.candidate) {
       const c: CandidateData = data.candidate;
       trackEvent('enrollment_candidate_lookup', { found: true, domain: c.domain || 'Unknown' });
@@ -191,8 +178,7 @@ export default function EnrollmentClient() {
       setPhone(c.phone && !c.phone.includes('***') ? c.phone : '');
       setCollege(c.college || '');
       if (c.domain) {
-        const matchOpt = DOMAIN_OPTIONS.find(d => d.toLowerCase() === c.domain?.toLowerCase());
-        setDomain(matchOpt || c.domain);
+        setDomain(enrollmentTrack(c.domain));
       }
       setCertId(c.certId || '');
       setInternId(c.internId || '');
@@ -212,7 +198,7 @@ export default function EnrollmentClient() {
         text: 'No matching candidate record found. You can still manually complete the form below.'
       });
     }
-  };
+  }, [isRejoin, setApprovedRecord, setLookupAlert, setFullName, setEmail]);
 
   // Lookup function
   const handleLookup = async (queryVal?: string) => {
@@ -267,7 +253,7 @@ export default function EnrollmentClient() {
     return () => {
       ignore = true;
     };
-  }, [paramQuery, isRejoin]);
+  }, [paramQuery, isRejoin, applyCandidateRecord]);
 
   // Countdown timer hook when approvedRecord is set
   useEffect(() => {
@@ -356,7 +342,7 @@ export default function EnrollmentClient() {
       setSubmitError('Please enter a valid registered email address.');
       return;
     }
-    if (!phone.trim() || phone.trim().replace(/\D/g, '').length < 10) {
+    if (!/^[+\d() .-]+$/.test(phone.trim()) || phone.replace(/\D/g, '').length < 10) {
       setSubmitError('Please enter a valid 10-digit WhatsApp/contact number.');
       return;
     }
@@ -380,7 +366,8 @@ export default function EnrollmentClient() {
           certId: certId.trim(),
           internId: internId.trim(),
           utrNumber: utrNumber.trim(),
-          remarks: remarks.trim()
+          remarks: remarks.trim(),
+          rejoin: isRejoin
         })
       });
 
@@ -708,6 +695,35 @@ export default function EnrollmentClient() {
     );
   }
 
+  const balanceRequested = searchParams.get('payment') === 'balance' || isRejoin
+    || Boolean(paramCertId || paramInternId || paramQuery);
+  if (!balanceRequested) {
+    const balanceParams = new URLSearchParams(searchParams.toString());
+    balanceParams.set('payment', 'balance');
+    const fellowshipUrl = new URL('https://lms.dbert.in/program');
+    if (paramDomain && resolvedInitialDomain) fellowshipUrl.searchParams.set('domain', resolvedInitialDomain);
+    return (
+      <div className={s.container}>
+        <div className={s.headerCard}>
+          <h1 className={s.pageTitle}>Fellowship enrollment</h1>
+          <p className={s.pageSubtitle}>
+            New fellows can pay the full {formatINR(PRICING_CONFIG.fellowshipFee)} fee through their LMS account.
+          </p>
+          <a className={s.btnSubmit} href={fellowshipUrl.toString()}>
+            Enroll in the {formatINR(PRICING_CONFIG.fellowshipFee)} Fellowship
+          </a>
+        </div>
+        <div className={s.headerCard}>
+          <h2>Already paid the {formatINR(PRICING_CONFIG.cautionDeposit)} deposit?</h2>
+          <p>Once admissions confirms your deposit, you can submit your remaining balance for verification.</p>
+          <Link className={s.backVerifyLink} href={'/enroll/1999?' + balanceParams.toString()}>
+            Pay the {balanceAmount} balance
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   // ── Render: Active Enrollment Form ───────────────────────────────────────────
   return (
     <div className={s.container}>
@@ -773,8 +789,8 @@ export default function EnrollmentClient() {
             <span className={`${s.ledgerValue} ${s.ledgerPayable}`}>{balanceAmount}</span>
           </div>
           <div className={s.ledgerItem}>
-            <span className={s.ledgerLabel}>Screening &amp; Assessment Fees:</span>
-            <span className={s.ledgerValue}>100% Free (Zero Fees)</span>
+            <span className={s.ledgerLabel}>Official DBERT Internship Tracks:</span>
+            <span className={s.ledgerValue}>₹499 Security Deposit Track · ₹1,999 Fellowship</span>
           </div>
           <p className={s.ledgerNote}>
             💡 <strong>Committed Program Enrollment:</strong> Covers 2 months of intensive engineering sprints, client repository assignments, 1:1 mentor code reviews, Turnitin originality evaluation, and verified credential issuance.
@@ -890,7 +906,8 @@ export default function EnrollmentClient() {
                 onChange={(e) => setDomain(e.target.value)}
                 required
               >
-                {DOMAIN_OPTIONS.map((opt) => (
+                <option value="">Select your track</option>
+                {ENROLLMENT_TRACKS.map((opt) => (
                   <option key={opt} value={opt}>
                     {opt}
                   </option>

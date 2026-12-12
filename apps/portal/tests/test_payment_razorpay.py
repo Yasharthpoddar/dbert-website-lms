@@ -157,3 +157,53 @@ class TestPaymentEndpoints:
         assert res2.status_code == 200
         assert res2.get_json()["status"] == "ok"
         assert "Duplicate event ignored" in res2.get_json()["message"]
+
+def test_signed_fellowship_checkout_fulfills_saved_terms_once(app_client, monkeypatch):
+    import app as portal
+    from tests.conftest import seed_intern
+
+    client, db_path = app_client
+    email = "checkout-fellow@example.test"
+    intern_id = seed_intern(db_path, email=email, status="Selected")
+    client.set_cookie(portal.AUTH_COOKIE, portal.create_session(email, "intern"))
+    monkeypatch.setenv("RAZORPAY_KEY_ID", "rzp_test_offline")
+    monkeypatch.setenv("RAZORPAY_KEY_SECRET", "local-signing-key")
+    monkeypatch.setenv("RAZORPAY_ENABLED", "1")
+    monkeypatch.setattr(portal.razorpay_client, "create_order", lambda **order: {
+        "order_id": "order_offline", "amount": order["amount_inr"] * 100, "currency": "INR",
+        "key_id": "rzp_test_offline",
+    })
+    monkeypatch.setattr(portal.razorpay_client, "fetch_payment", lambda payment_id: {
+        "id": payment_id, "order_id": "order_offline", "amount": 199900, "currency": "INR", "status": "captured",
+    })
+    monkeypatch.setattr(portal, "send_enrollment_confirmation_email", lambda *args: None)
+    program_policy = client.get("/program").headers["Content-Security-Policy"]
+    assert "https://checkout.razorpay.com" in program_policy
+    assert "https://api.razorpay.com" in program_policy
+    assert "razorpay.com" not in client.get("/terms").headers["Content-Security-Policy"]
+    joining = portal.get_selectable_mondays()[-1]
+    order = {"product_type": "paid_program", "joining_date": joining, "domain": "Data Analyst"}
+    url = "/api/payment/razorpay/create-order"
+    assert client.post(url, json={**order, "joining_date": "invalid"}).status_code == 400
+    result = client.post(url, json=order)
+    assert result.status_code == 200 and result.json["amount"] == 199900
+
+    verification = {"razorpay_order_id": "order_offline", "razorpay_payment_id": "pay_offline",
+                    "razorpay_signature": "invalid"}
+    verify_url = "/api/payment/razorpay/verify-payment"
+    assert client.post(verify_url, json=verification).status_code == 400
+    with portal.get_db() as db:
+        assert db.execute("SELECT COUNT(*) FROM enrollments WHERE intern_id=?", (intern_id,)).fetchone()[0] == 0
+
+    verification["razorpay_signature"] = hmac.new(b"local-signing-key", b"order_offline|pay_offline", hashlib.sha256).hexdigest()
+    assert client.post(verify_url, json=verification).status_code == 200
+    assert client.post(verify_url, json=verification).status_code == 200
+    with portal.get_db() as db:
+        rows = db.execute("""
+            SELECT product, amount_paid, balance_paid, payment_status, domain, joining_date
+            FROM enrollments WHERE intern_id=?
+        """, (intern_id,)).fetchall()
+        assert len(rows) == 1
+        assert tuple(rows[0]) == ("paid_program", 1999, 1, "Accepted", "Data Analyst", joining)
+        assert db.execute("SELECT signup_stage FROM intern_accounts WHERE id=?", (intern_id,)).fetchone()[0] == 5
+    assert client.post(url, json=order).status_code == 409

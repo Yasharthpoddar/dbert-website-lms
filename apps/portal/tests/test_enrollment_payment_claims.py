@@ -31,8 +31,9 @@ def database():
             email TEXT UNIQUE, phone TEXT, college TEXT, domain TEXT,
             payment_status TEXT, product TEXT, amount INTEGER, amount_paid INTEGER,
             deposit_paid INTEGER, balance_paid INTEGER, utr TEXT, utr_number TEXT,
-            submission_id TEXT, created_at TEXT, updated_at TEXT
+            joining_date TEXT, batch_label TEXT, submission_id TEXT, created_at TEXT, updated_at TEXT
         );
+        CREATE TABLE applications (id INTEGER PRIMARY KEY, email TEXT, status TEXT, domain TEXT, updated_at TEXT);
     """)
     create_payment_claim_schema(conn)
     try:
@@ -160,3 +161,56 @@ def test_failed_ledger_write_rolls_back_claim_and_account(database):
         _verify(database, _claim())
     assert database.execute("SELECT status FROM enrollment_payment_claims").fetchone()[0] == "pending"
     assert database.execute("SELECT COUNT(*) FROM intern_accounts").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize(("kind", "price"), [("launchpad", 7999), ("accelerate", 4999), ("paid_program", 1999)])
+def test_full_program_verification_records_exact_entitlement(database, kind, price):
+    claim = _claim(payment_type=kind, amount=price)
+    with pytest.raises(PaymentClaimError, match="price"):
+        _submit(database, {**claim, "amount": 499})
+    _submit(database, claim)
+    assert database.execute("SELECT COUNT(*) FROM intern_accounts").fetchone()[0] == 0
+    assert _verify(database, claim) is True
+    assert _verify(database, claim) is False
+    row = database.execute("""
+        SELECT e.product, e.amount, e.amount_paid, e.balance_paid, a.signup_stage
+        FROM enrollments e JOIN intern_accounts a ON a.id=e.intern_id
+    """).fetchone()
+    assert tuple(row) == (kind, price, price, 1, 5)
+
+
+def test_unreviewed_enrollment_flags_cannot_fund_a_verified_balance(database):
+    email = _claim()["email"]
+    database.execute("INSERT INTO intern_accounts(email, signup_stage) VALUES (?,3)", (email,))
+    database.execute("""
+        INSERT INTO enrollments (email, payment_status, product, amount, deposit_paid)
+        VALUES (?, 'Pending Verification', 'free_deposit', 499, 1)
+    """, (email,))
+    _submit(database, _balance())
+    with pytest.raises(PaymentClaimError, match="Verify the enrollment deposit"):
+        _verify(database, _balance())
+    row = database.execute("SELECT status FROM enrollment_payment_claims").fetchone()
+    assert row[0] == "pending"
+
+
+def test_discontinued_standalone_verification_fee_cannot_be_submitted(database):
+    with pytest.raises(PaymentClaimError, match="price"):
+        _submit(database, _claim(payment_type="verification_299", amount=299, cert_id="SYNTHETIC-A"))
+    assert database.execute("SELECT COUNT(*) FROM enrollment_payment_claims").fetchone()[0] == 0
+
+
+def test_legacy_claim_migration_preserves_pending_and_reviewed_receipts(database):
+    sql = database.execute("""
+        SELECT sql FROM sqlite_master WHERE name='enrollment_payment_claims' AND type='table'
+    """).fetchone()[0]
+    database.execute("DROP TABLE enrollment_payment_claims")
+    database.execute(sql.replace(", 'paid_program', 'launchpad', 'accelerate'", ""))
+    _submit(database, _claim())
+    _verify(database, _claim())
+    _submit(database, _balance())
+    old_rows = database.execute("SELECT * FROM enrollment_payment_claims ORDER BY id").fetchall()
+    create_payment_claim_schema(database)
+    create_payment_claim_schema(database)
+    assert database.execute("SELECT * FROM enrollment_payment_claims ORDER BY id").fetchall() == old_rows
+    new_claim = _claim(submission_id="other-receipt", utr="DEMO00000003", payment_type="launchpad", amount=7999)
+    assert _submit(database, new_claim)[0]["status"] == "pending"

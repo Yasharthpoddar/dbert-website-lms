@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 
-type PaymentType = 'deposit' | 'balance';
+import { PRICING_CONFIG } from '../config/pricing.config.ts';
+
+type PaymentType = 'deposit' | 'balance' | 'paid_program' | 'launchpad' | 'accelerate';
 type ClaimStatus = 'pending' | 'verified' | 'rejected';
 
 export class PaymentClaimSubmissionError extends Error {
@@ -10,6 +12,41 @@ export class PaymentClaimSubmissionError extends Error {
     super(message);
     this.status = status;
   }
+}
+
+// Older Fellowship forms identify the split/full plan by its stated rupee amount.
+export function courseClaimTerms(body: unknown): { paymentType: PaymentType; amount: number } {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw new PaymentClaimSubmissionError('Send a valid payment form.', 400);
+  }
+  const { programType, paymentPlan, amountInr } = body as Record<string, unknown>;
+  const stated = typeof amountInr === 'string' && /^\d+$/.test(amountInr) ? Number(amountInr) : amountInr;
+  let paymentType: PaymentType;
+  let amount: number;
+  switch (programType ?? 'fellowship_deposit') {
+    case 'launchpad':
+    case 'accelerate':
+      paymentType = programType === 'launchpad' ? 'launchpad' : 'accelerate';
+      amount = PRICING_CONFIG.programs[paymentType].fee;
+      break;
+    case 'fellowship':
+    case 'fellowship_deposit': {
+      if (paymentPlan != null && paymentPlan !== 'full' && paymentPlan !== 'deposit') {
+        throw new PaymentClaimSubmissionError('Select a valid Fellowship payment plan.', 400);
+      }
+      const full = programType === 'fellowship' && (paymentPlan === 'full'
+        || (paymentPlan == null && stated === PRICING_CONFIG.fellowshipFee));
+      paymentType = full ? 'paid_program' : 'deposit';
+      amount = full ? PRICING_CONFIG.fellowshipFee : PRICING_CONFIG.cautionDeposit;
+      break;
+    }
+    default:
+      throw new PaymentClaimSubmissionError('Select a valid enrollment program.', 400);
+  }
+  if (stated != null && stated !== amount) {
+    throw new PaymentClaimSubmissionError('The amount does not match the enrollment price.', 400);
+  }
+  return { paymentType, amount };
 }
 
 function field(body: Record<string, unknown>, keys: string[], maxLength: number): string {
@@ -33,6 +70,11 @@ export async function submitEnrollmentPaymentClaim(
     throw new PaymentClaimSubmissionError('Send a valid payment form.', 400);
   }
   const body = rawBody as Record<string, unknown>;
+  for (const submitted of [body.amount, body.amountInr]) {
+    if (submitted != null && submitted !== amount && submitted !== String(amount)) {
+      throw new PaymentClaimSubmissionError('The amount does not match the enrollment price.', 400);
+    }
+  }
   const name = field(body, ['fullName', 'name'], 120);
   const email = field(body, ['email'], 254).toLowerCase();
   const phone = field(body, ['phone', 'whatsapp'], 32);
@@ -43,10 +85,10 @@ export async function submitEnrollmentPaymentClaim(
   const internId = field(body, ['internId'], 80);
   const remarks = field(body, ['remarks'], 400);
   if (!name) throw new PaymentClaimSubmissionError('Enter your full name.', 400);
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  if (email.includes('*') || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     throw new PaymentClaimSubmissionError('Enter a valid email address.', 400);
   }
-  if (phone.replace(/\D/g, '').length < 10) {
+  if (!/^[+\d() .-]+$/.test(phone) || phone.replace(/\D/g, '').length < 10) {
     throw new PaymentClaimSubmissionError('Enter a valid phone number.', 400);
   }
   if (!domain) throw new PaymentClaimSubmissionError('Select an enrollment track.', 400);
@@ -69,6 +111,7 @@ export async function submitEnrollmentPaymentClaim(
         name, email, phone, college, domain, utr, amount,
         cert_id: certId, intern_reference: internId, remarks,
         payment_type: paymentType,
+        rejoin: paymentType === 'balance' && body.rejoin === true,
         submission_id: `DBERT-${randomUUID()}`,
       }),
       redirect: 'error',

@@ -1,10 +1,12 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
 import s from './unlock.module.css';
+
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 interface CandidateProfile {
   certId?: string;
@@ -106,9 +108,9 @@ export default function UnlockClient() {
   const VPA = 'Q652429146@ybl';
   const MERCHANT_NAME = 'DBERT Admissions';
   const VERIFY_AMOUNT = 299;
-  const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-  const applyCandidateProfile = (data: any, clean: string) => {
+
+  const applyCandidateProfile = useCallback((data: any, clean: string) => {
     const enteredEmail = emailPattern.test(clean) && !clean.includes('***') ? clean.toLowerCase() : '';
     const hasSubmission = data.hasVerificationSubmission === true;
     setHasExistingVerification(hasSubmission);
@@ -133,7 +135,7 @@ export default function UnlockClient() {
         setEmail(enteredEmail);
       }
     }
-  };
+  }, []);
 
   const executeLookup = async (queryText: string) => {
     const clean = queryText.trim();
@@ -171,7 +173,7 @@ export default function UnlockClient() {
     return () => {
       ignore = true;
     };
-  }, [initialQuery]);
+  }, [initialQuery, applyCandidateProfile]);
 
   const handleCopyVpa = () => {
     if (navigator?.clipboard) {

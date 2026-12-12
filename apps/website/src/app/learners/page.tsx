@@ -110,9 +110,9 @@ export default function LearnersLandingPage() {
       num: '02',
       tag: 'Industrial Training',
       title: 'DBERT Accelerate',
-      price: '₹4,999 / 3 months',
-      forText: 'For intermediate programmers, computer science graduates, and Launchpad track graduates.',
-      outcome: 'Build production-ready AI applications, implement RAG systems, connect APIs, and receive a verified completion certificate.',
+      price: '₹4,999 / 2 months',
+      forText: 'For intermediate programmers, computer science graduates, and Launchpad track graduates across all 11 domains.',
+      outcome: 'Build applied industry modules across your chosen domain (APIs, RAG, SQL/BI, Security, or DevOps) under senior PR review.',
       ctaText: 'Explore Accelerate',
       ctaHref: '/learners/accelerate',
       isFeatured: true
@@ -176,6 +176,7 @@ export default function LearnersLandingPage() {
 
       {/* ══════════ SECTION 1: HERO (2-COLUMN GRID) ══════════ */}
       <section className="section-subpage-hero">
+        <div className="hero-glow" aria-hidden="true" />
         <div className="wrap subpage-hero-grid">
           <div>
             <div className="doclabel">
@@ -279,7 +280,7 @@ export default function LearnersLandingPage() {
                 <strong>Independently Verifiable Credentials:</strong> To eliminate credential fraud and guarantee recruiter trust, every accomplishment within the DBERT ecosystem is cryptographically recorded. Hiring managers can enter any certificate ID directly into our global <Link href="/verify">Certificate Verification Engine</Link> to audit explicit learning tracks, mentor signatures, and Git repository contributions without requiring third-party outreach.
               </p>
               <p>
-                <strong>Transparent Fee Structures &amp; EMI:</strong> We maintain complete fiscal clarity across our learning tracks. Launchpad tuition is fixed at ₹7,999; Accelerate at ₹4,999; and Fellowship onboarding at ₹1,999 (covering dedicated mentor review hours and certificate issuance). Flexible EMI installment structures remain accessible across all learning tiers.
+                <strong>Transparent 2-Month Fee Matrix (Zero Hidden Tiers):</strong> Every DBERT learner program across all domains runs strictly for <strong>2 months (8 weeks)</strong> with clear scope separation: <strong>Launchpad is ₹7,999</strong> (0-to-1 beginner foundations), <strong>Accelerate is ₹4,999</strong> (applied intermediate domain sprints), and <strong>Fellowship is ₹1,999</strong> (live client repository internship, 1:1 weekly mentor reviews, and verifiable 3-doc credentials; ₹499 caution deposit + ₹1,500 balance option available on <Link href="/enroll/1999">/enroll/1999</Link>).
               </p>
             </div>
           </div>
@@ -334,6 +335,14 @@ export default function LearnersLandingPage() {
       <section className="subpage-section">
         <div className="wrap">
           <div className={s.nextGrid}>
+            <div className={`card ${s.nextCard} border-accent/40`}>
+              <div className="flex justify-between items-center mb-1">
+                <h3 className="card-title-tight mb-0">Browse 3,200+ Live Internships</h3>
+                <span className="tag-chip text-[10px] font-mono text-emerald-400">Live Portal</span>
+              </div>
+              <p className={s.nextDesc}>Apply for verified startup internships across Mumbai, Bengaluru, Delhi NCR, and remote roles with 100% Guaranteed Production Internship with Dedicated Placement Assistance.</p>
+              <a href="https://lms.dbert.in/" target="_blank" rel="noopener noreferrer" className="btn btn-primary btn-sm">Open Career Portal ↗</a>
+            </div>
             <div className={`card ${s.nextCard}`}>
               <h3 className="card-title-tight">Ace Your Technical Interviews</h3>
               <p className={s.nextDesc}>Practice rigorous system design mock screenings, refine recruiter-facing portfolios, and optimize your engineering presentation.</p>
@@ -343,14 +352,6 @@ export default function LearnersLandingPage() {
               <h3 className="card-title-tight">Explore AI Courses Index</h3>
               <p className={s.nextDesc}>Browse individual upskilling modules and domain technical certifications designed to complement your current specialization.</p>
               <Link href="/learners/courses" className="btn btn-outline btn-sm">View Courses Directory</Link>
-            </div>
-            <div className={`card ${s.nextCard} border-accent/40`}>
-              <div className="flex justify-between items-center mb-1">
-                <h3 className="card-title-tight mb-0">Browse 3,200+ Live Internships</h3>
-                <span className="tag-chip text-[10px] font-mono text-emerald-400">Live Portal</span>
-              </div>
-              <p className={s.nextDesc}>Apply for verified startup internships across Mumbai, Bengaluru, Delhi NCR, and remote roles with 100% Guaranteed Production Internship with Dedicated Placement Assistance.</p>
-              <a href="https://lms.dbert.in/" target="_blank" rel="noopener noreferrer" className="btn btn-primary btn-sm">Open Career Portal ↗</a>
             </div>
           </div>
         </div>

@@ -15,7 +15,12 @@ export default function InternshipsHubPage() {
       badge: 'Most Popular',
       desc: 'Build production web apps with React 19, Next.js App Router, TypeScript, and PostgreSQL with pgvector indexing.',
       placement: '100% Guaranteed Production Internship with Dedicated Placement Assistance',
-      cities: 'Remote · Bengaluru · Delhi NCR · Mumbai'
+      citySlugs: [
+        { slug: 'remote', label: 'Remote' },
+        { slug: 'bengaluru', label: 'Bengaluru' },
+        { slug: 'delhi-ncr', label: 'Delhi NCR' },
+        { slug: 'mumbai', label: 'Mumbai' }
+      ]
     },
     {
       slug: 'ai-agent-development',
@@ -23,7 +28,12 @@ export default function InternshipsHubPage() {
       badge: 'Trending #1',
       desc: 'Construct autonomous AI workflow agents with LangGraph, CrewAI tool-calling loops, and local vLLM / Ollama runtimes.',
       placement: '100% Guaranteed Production Internship with Dedicated Placement Assistance',
-      cities: 'Remote · Bengaluru · Pune · Hyderabad'
+      citySlugs: [
+        { slug: 'remote', label: 'Remote' },
+        { slug: 'bengaluru', label: 'Bengaluru' },
+        { slug: 'pune', label: 'Pune' },
+        { slug: 'hyderabad', label: 'Hyderabad' }
+      ]
     },
     {
       slug: 'data-analytics',
@@ -31,7 +41,12 @@ export default function InternshipsHubPage() {
       badge: 'High Demand',
       desc: 'Engineer SQL query pipelines, programmatically normalise datasets with Pandas, and construct interactive Metabase/Power BI dashboards.',
       placement: '100% Guaranteed Production Internship with Dedicated Placement Assistance',
-      cities: 'Remote · Delhi NCR · Mumbai · Bengaluru'
+      citySlugs: [
+        { slug: 'remote', label: 'Remote' },
+        { slug: 'delhi-ncr', label: 'Delhi NCR' },
+        { slug: 'mumbai', label: 'Mumbai' },
+        { slug: 'bengaluru', label: 'Bengaluru' }
+      ]
     },
     {
       slug: 'python-automation',
@@ -39,7 +54,12 @@ export default function InternshipsHubPage() {
       badge: 'Fast-Track',
       desc: 'Write concurrent Playwright scrapers, configure Celery/Redis task workers, and automate high-throughput data extraction.',
       placement: '100% Guaranteed Production Internship with Dedicated Placement Assistance',
-      cities: 'Remote · Pune · Hyderabad · Chennai'
+      citySlugs: [
+        { slug: 'remote', label: 'Remote' },
+        { slug: 'pune', label: 'Pune' },
+        { slug: 'hyderabad', label: 'Hyderabad' },
+        { slug: 'chennai', label: 'Chennai' }
+      ]
     },
     {
       slug: 'devops-cloud',
@@ -47,7 +67,12 @@ export default function InternshipsHubPage() {
       badge: 'Infrastructure',
       desc: 'Deploy Docker microservices, configure Kubernetes clusters, build automated GitHub Actions CI/CD pipelines, and manage AWS EC2/VPC.',
       placement: '100% Guaranteed Production Internship with Dedicated Placement Assistance',
-      cities: 'Remote · Bengaluru · Noida · Hyderabad'
+      citySlugs: [
+        { slug: 'remote', label: 'Remote' },
+        { slug: 'bengaluru', label: 'Bengaluru' },
+        { slug: 'noida', label: 'Noida' },
+        { slug: 'hyderabad', label: 'Hyderabad' }
+      ]
     },
     {
       slug: 'ui-ux-design',
@@ -55,7 +80,12 @@ export default function InternshipsHubPage() {
       badge: 'Design Track',
       desc: 'Design component libraries, auto-layout tokens, UX research journeys, and interactive high-fidelity prototypes in Figma.',
       placement: '100% Guaranteed Production Internship with Dedicated Placement Assistance',
-      cities: 'Remote · Mumbai · Delhi · Bengaluru'
+      citySlugs: [
+        { slug: 'remote', label: 'Remote' },
+        { slug: 'mumbai', label: 'Mumbai' },
+        { slug: 'delhi-ncr', label: 'Delhi NCR' },
+        { slug: 'bengaluru', label: 'Bengaluru' }
+      ]
     },
     {
       slug: 'cybersecurity',
@@ -63,7 +93,12 @@ export default function InternshipsHubPage() {
       badge: 'High Security',
       desc: 'Audit web endpoints for OWASP Top 10 vulnerabilities, conduct network pen-testing with Burp Suite, and implement SOC log pipelines.',
       placement: '100% Guaranteed Production Internship with Dedicated Placement Assistance',
-      cities: 'Remote · Bengaluru · Hyderabad · Pune'
+      citySlugs: [
+        { slug: 'remote', label: 'Remote' },
+        { slug: 'bengaluru', label: 'Bengaluru' },
+        { slug: 'hyderabad', label: 'Hyderabad' },
+        { slug: 'pune', label: 'Pune' }
+      ]
     },
     {
       slug: 'mobile-app-development',
@@ -71,7 +106,12 @@ export default function InternshipsHubPage() {
       badge: 'Cross-Platform',
       desc: 'Develop native-grade cross-platform apps with Flutter, Dart, Riverpod state management, and SQLite offline synchronization.',
       placement: '100% Guaranteed Production Internship with Dedicated Placement Assistance',
-      cities: 'Remote · Delhi NCR · Chennai · Bengaluru'
+      citySlugs: [
+        { slug: 'remote', label: 'Remote' },
+        { slug: 'delhi-ncr', label: 'Delhi NCR' },
+        { slug: 'chennai', label: 'Chennai' },
+        { slug: 'bengaluru', label: 'Bengaluru' }
+      ]
     },
     {
       slug: 'generative-ai',
@@ -79,7 +119,25 @@ export default function InternshipsHubPage() {
       badge: 'Deep Tech',
       desc: 'Fine-tune open-weights LLMs with LoRA/QLoRA, construct dense vector search with Reciprocal Rank Fusion, and deploy vLLM.',
       placement: '100% Guaranteed Production Internship with Dedicated Placement Assistance',
-      cities: 'Remote · Bengaluru · Hyderabad · Mumbai'
+      citySlugs: [
+        { slug: 'remote', label: 'Remote' },
+        { slug: 'bengaluru', label: 'Bengaluru' },
+        { slug: 'hyderabad', label: 'Hyderabad' },
+        { slug: 'mumbai', label: 'Mumbai' }
+      ]
+    },
+    {
+      slug: 'digital-marketing',
+      title: 'Digital Marketing & Growth',
+      badge: 'Growth Track',
+      desc: 'Execute technical SEO, schema optimization, GA4 funnel attribution, and high-intent conversion optimization across products.',
+      placement: '100% Guaranteed Production Internship with Dedicated Placement Assistance',
+      citySlugs: [
+        { slug: 'remote', label: 'Remote' },
+        { slug: 'bengaluru', label: 'Bengaluru' },
+        { slug: 'pune', label: 'Pune' },
+        { slug: 'delhi-ncr', label: 'Delhi NCR' }
+      ]
     }
   ];
 
@@ -188,17 +246,37 @@ export default function InternshipsHubPage() {
                   </p>
                 </div>
                 <div className="pt-4 border-t border-line/50 mt-auto">
-                  <div className="text-[11px] font-mono text-muted mb-3">
-                    📍 {domain.cities}
+                  <div className="flex flex-wrap gap-1.5 mb-3" aria-label={`${domain.title} city hubs`}>
+                    {domain.citySlugs.map((c) => (
+                      <Link
+                        key={c.slug}
+                        href={`/internships/${domain.slug}/${c.slug}`}
+                        className="tag-chip text-[11px] font-mono hover:border-accent hover:text-accent transition-colors"
+                      >
+                        📍 {c.label}
+                      </Link>
+                    ))}
+                    <Link
+                      href={`/internships/${domain.slug}`}
+                      className="text-[11px] font-mono text-accent hover:underline px-1.5 py-0.5"
+                    >
+                      All 18 Cities &rarr;
+                    </Link>
                   </div>
                   <div className="flex flex-col gap-2">
+                    <Link
+                      href={`/enroll/1999?domain=${encodeURIComponent(domain.title)}`}
+                      className="btn btn-primary btn-sm text-center"
+                    >
+                      Fast-Track Seat (₹1,999 Program) &rarr;
+                    </Link>
                     <a
                       href={lmsInternshipSignupUrl(domain.slug)}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="btn btn-primary btn-sm text-center"
+                      className="btn btn-outline btn-sm text-center"
                     >
-                      Apply on LMS (Domain Auto-Selected) ↗
+                      Apply on LMS (₹499 Track) ↗
                     </a>
                     <a
                       href={`https://lms.dbert.in/internships/${domain.slug}`}
@@ -208,6 +286,12 @@ export default function InternshipsHubPage() {
                     >
                       View Live Postings on Portal ↗
                     </a>
+                    <Link
+                      href={`/learners/courses/${domain.slug}`}
+                      className="text-[11px] font-mono text-center text-muted hover:text-accent transition-colors pt-1"
+                    >
+                      Inspect 8-Week Course Syllabus &rarr;
+                    </Link>
                   </div>
                 </div>
               </div>
@@ -231,6 +315,9 @@ export default function InternshipsHubPage() {
               </Link>
               <Link href="/learners/fellowship" className="btn btn-outline btn-lg">
                 Inspect Fellowship Curriculum →
+              </Link>
+              <Link href="/startups/portfolio/dhanvee" className="btn btn-outline btn-lg">
+                Explore Dhanvee Fintech Roles →
               </Link>
             </div>
             <div className="mt-6 pt-5 border-t border-line/50 flex justify-center gap-4 flex-wrap text-xs">
