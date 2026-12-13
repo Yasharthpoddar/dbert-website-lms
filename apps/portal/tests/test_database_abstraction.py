@@ -305,6 +305,21 @@ class TestPostgreSQLAdapterSimulation:
         assert cur.fetchone() is None
         assert mock_cur.last_query is None  # Never reached PostgreSQL cursor
 
+    def test_postgres_check_violation_rolls_back_with_integrity_error(self):
+        class CheckViolation(Exception):
+            pgcode = "23514"
+
+        cur = self.MockPgCursor()
+        conn = self.MockPgConnection(cur)
+        adapter = PostgreSQLAdapter(conn)
+        failure = CheckViolation("new row violates check constraint")
+        cur.execute = MagicMock(side_effect=failure)
+        with pytest.raises(IntegrityError) as error:
+            with adapter:
+                adapter.execute("INSERT INTO enrollment_payment_claims (amount) VALUES (?)", (-1,))
+        assert error.value.__cause__ is failure
+        assert conn.rolled_back
+
 
 # ==============================================================================
 # 5. CONNECTION POOL TESTS
@@ -459,6 +474,10 @@ class TestSchemaTranslator:
 
     def test_generates_postgres_schema_script(self):
         tables = [
+            ("sessions", """CREATE TABLE sessions (
+                owner INTEGER REFERENCES users(id), -- hashed token, never plaintext
+                role TEXT DEFAULT "admin", label TEXT DEFAULT 'a--b'
+            );"""),
             ("users", "CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT);"),
         ]
         indexes = [
@@ -468,6 +487,19 @@ class TestSchemaTranslator:
         assert "DBERT INTERNSHIP PORTAL 4 — POSTGRESQL" in script
         assert "CREATE TABLE IF NOT EXISTS users" in script
         assert "CREATE INDEX idx_users_name ON users(name);" in script
+        assert script.index("EXISTS users") < script.index("EXISTS sessions")
+        assert "owner INTEGER REFERENCES users(id)" in script
+        assert "never plaintext" not in script
+        assert "role TEXT DEFAULT 'admin'" in script and "label TEXT DEFAULT 'a--b'" in script
+
+    def test_production_schema_file_exists_and_valid(self):
+        schema = Path(__file__).resolve().parents[1] / "docs" / "POSTGRES_SCHEMA.sql"
+        assert schema.is_file()
+        content = schema.read_text(encoding="utf-8")
+        assert "CREATE TABLE IF NOT EXISTS applications" in content
+        assert "CREATE TABLE IF NOT EXISTS gl_concepts" in content
+        assert "AUTOINCREMENT" not in content
+        assert "PRAGMA" not in content
 
     def test_runtime_schema_translates_for_postgres(self):
         from services.learning.learning_models import SCHEMA_SQL

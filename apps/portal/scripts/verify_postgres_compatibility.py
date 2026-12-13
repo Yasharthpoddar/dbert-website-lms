@@ -71,7 +71,7 @@ def audit_and_generate_postgres_schema(
 
     # 4. Write output file
     os.makedirs(os.path.dirname(output_path), exist_ok=True)
-    with open(output_path, "w", encoding="utf-8") as f:
+    with open(output_path, "w", encoding="utf-8", newline="\n") as f:
         f.write(full_sql)
     print(f"[+] Written PostgreSQL schema to: {output_path} ({len(full_sql)} bytes)")
 

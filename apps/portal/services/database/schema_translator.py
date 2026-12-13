@@ -13,7 +13,12 @@ from typing import List, Tuple
 
 def translate_column_definition(col_def: str) -> str:
     """Translate an individual SQLite column definition into PostgreSQL dialect."""
-    out = col_def
+    # SQLite permits double-quoted string defaults. PostgreSQL treats them as identifiers.
+    def string_default(match):
+        value = match[1].replace('""', '"').replace("'", "''")
+        return "DEFAULT '" + value + "'"
+
+    out = re.sub(r'\bDEFAULT\s+"((?:[^"]|"")*)"', string_default, col_def, flags=re.I)
 
     # 1. Primary key auto-increment
     # INTEGER PRIMARY KEY AUTOINCREMENT -> SERIAL PRIMARY KEY
@@ -97,6 +102,9 @@ def translate_table_ddl(sqlite_ddl: str) -> str:
     table_name = match.group(1)
     body = match.group(2)
 
+    # A comma in a line comment is not a column separator. Keep quoted literals.
+    body = re.sub(r"""'(?:''|[^'])*'|"(?:""|[^"])*"|--[^\n]*""",
+                  lambda token: "" if token[0].startswith("--") else token[0], body)
     # Split body into clauses (respecting nested parentheses in CHECK or DEFAULT)
     clauses = _split_sql_clauses(body)
     translated_clauses = []
@@ -171,6 +179,32 @@ def _split_sql_clauses(body: str) -> List[str]:
     return clauses
 
 
+def order_schema_tables(tables: List[Tuple[str, str]]) -> List[Tuple[str, str]]:
+    """PostgreSQL resolves inline foreign keys at CREATE TABLE time."""
+    by_name = {name.lower(): (name, ddl) for name, ddl in tables}
+    ordered = []
+    emitted = set()
+    visiting = set()
+
+    def emit(key):
+        if key in emitted or key not in by_name:
+            return
+        if key in visiting:
+            raise ValueError(f"Cyclic foreign key involving {key} requires a deferred ALTER TABLE")
+        visiting.add(key)
+        name, ddl = by_name[key]
+        for parent in re.findall(r'\bREFERENCES\s+"?(\w+)', ddl, re.I):
+            if parent.lower() != key:
+                emit(parent.lower())
+        visiting.remove(key)
+        ordered.append((name, ddl))
+        emitted.add(key)
+
+    for key in by_name:
+        emit(key)
+    return ordered
+
+
 def generate_postgres_schema(
     tables: List[Tuple[str, str]],
     indexes: List[Tuple[str, str]],
@@ -198,7 +232,7 @@ def generate_postgres_schema(
     body.append("-- ----------------------------------------------------------------------------")
     body.append(f"-- TABLES ({len(tables)} definitions)")
     body.append("-- ----------------------------------------------------------------------------\n")
-    for name, ddl in tables:
+    for name, ddl in order_schema_tables(tables):
         translated = translate_table_ddl(ddl)
         body.append(f"-- Table: {name}")
         body.append(translated)

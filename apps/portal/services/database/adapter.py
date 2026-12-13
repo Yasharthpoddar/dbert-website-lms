@@ -840,6 +840,10 @@ class PostgreSQLAdapter(DatabaseAdapter):
         return DummyCursor()
 
     def _handle_pg_error(self, e: Exception) -> None:
+        # PostgreSQL class 23 includes CHECK and NOT NULL failures as well as unique keys.
+        sqlstate = getattr(e, "pgcode", None)
+        if sqlstate and sqlstate.startswith("23"):
+            raise IntegrityError(str(e)) from e
         err_msg = str(e).lower()
         err_cls_name = type(e).__name__.lower()
         if "unique" in err_msg or "integrity" in err_msg or "foreign" in err_msg or "integrityerror" in err_cls_name:
