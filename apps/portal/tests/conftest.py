@@ -1,5 +1,9 @@
 import os
+import runpy
+import sqlite3
 import tempfile
+from pathlib import Path
+
 import pytest
 
 os.environ["TESTING"] = "true"
@@ -19,11 +23,11 @@ def app():
     return _app
 
 @pytest.fixture(scope="function")
-def app_client():
+def app_client(monkeypatch):
     db_fd, db_path = tempfile.mkstemp(suffix=".db")
     _app.config["TESTING"] = True
-    _app.config["DATABASE"] = db_path
-    os.environ["DB_FILE"] = db_path
+    monkeypatch.setitem(_app.config, "DATABASE", db_path)
+    monkeypatch.setenv("DB_FILE", db_path)
     
     # Disable CSRF globally during tests by adding everything to exempt list
     from app import CSRF_EXEMPT_ENDPOINTS
@@ -39,12 +43,40 @@ def app_client():
     with _app.test_client() as client:
         yield client, db_path
         
-    _app.config.pop("DATABASE", None)
     os.close(db_fd)
     try:
         os.unlink(db_path)
     except OSError:
         pass
+
+
+@pytest.fixture(scope="module")
+def local_portal_database(tmp_path_factory):
+    """Give each seeded suite its own database, including outside Flask requests."""
+    database = str(tmp_path_factory.mktemp("portal") / "portal.db")
+    with pytest.MonkeyPatch.context() as sandbox:
+        sandbox.setitem(_app.config, "TESTING", True)
+        sandbox.setitem(_app.config, "DATABASE", database)
+        sandbox.delenv("DATABASE_URL", raising=False)
+        sandbox.setenv("DB_FILE", database)
+        with _app.app_context():
+            init_db()
+        yield database
+
+
+@pytest.fixture(scope="module")
+def local_seeded_portal(local_portal_database):
+    """Create the documented local personas without touching shared registries."""
+    seed_script = Path(__file__).resolve().parents[3] / "scripts" / "seed_local_test_ecosystem.py"
+    with pytest.MonkeyPatch.context() as sandbox:
+        sandbox.setenv("ENABLE_LOCAL_DEV_QA", "1")
+        seeds = runpy.run_path(str(seed_script))
+        with sqlite3.connect(local_portal_database) as conn:
+            conn.row_factory = sqlite3.Row
+            for name in ("seed_administrative_personas", "seed_application_stages",
+                         "seed_stipend_progression_scenarios", "seed_multi_domain_curricula"):
+                seeds[name](conn)
+        yield
 
 
 def seed_intern(db_path, email="test_intern99@test.com", password="TestPass123", name="Test Intern", status="Accepted"):

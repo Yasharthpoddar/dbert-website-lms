@@ -227,7 +227,7 @@ def _record_notice(conn, intern_id, title, body):
     )
 
 
-def reserve_slot(conn, *, intern_id, slot_id):
+def reserve_slot(conn, *, intern_id, slot_id, reject_duplicate=False):
     slot = _lock_booking(conn, intern_id, slot_id)
     if parse_slot_time(slot["start_time"]) <= datetime.now(IST):
         raise BookingError("This session has already started.")
@@ -238,13 +238,16 @@ def reserve_slot(conn, *, intern_id, slot_id):
     ).fetchone()
     if existing:
         if existing["slot_id"] == slot_id:
+            # The public booking form distinguishes a repeated request from a new seat.
+            if reject_duplicate:
+                raise BookingError("You have already reserved a seat in this session.")
             return confirmed_meeting_link(slot["meeting_link"])
         raise BookingError("Cancel or complete your upcoming reservation before booking another session.", 409)
 
     occupied = _booked_count(conn, slot_id)
     capacity = slot["capacity"] or 1
     if occupied >= capacity:
-        raise BookingError("This session is full.", 409)
+        raise BookingError("This session is full and no longer available.")
     link = confirmed_meeting_link(slot["meeting_link"])
     conn.execute(
         "INSERT INTO mentor_session_bookings (slot_id, intern_id, meeting_link, status) VALUES (?, ?, ?, 'booked')",

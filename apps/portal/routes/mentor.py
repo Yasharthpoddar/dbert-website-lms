@@ -18,7 +18,7 @@ mentor_bp = Blueprint("mentor", __name__)
 
 
 @mentor_bp.post("/mentors/slots/<int:slot_id>/book")
-@require_confirmed_fellow
+@require_confirmed_fellow(json_response=True)
 def intern_book_slot(slot_id):
     intern = current_intern()
     if not intern:
@@ -28,7 +28,7 @@ def intern_book_slot(slot_id):
 
     try:
         with get_db() as conn:
-            meeting_link = reserve_slot(conn, intern_id=intern["id"], slot_id=slot_id)
+            meeting_link = reserve_slot(conn, intern_id=intern["id"], slot_id=slot_id, reject_duplicate=True)
     except BookingError as error:
         return jsonify({"status": "error", "message": str(error)}), error.status
     except Exception as error:

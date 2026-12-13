@@ -5292,11 +5292,11 @@ def get_current_intern():
     return current_intern()
 
 
-def require_confirmed_fellow(f=None, *, allow_expired: bool = False):
+def require_confirmed_fellow(f=None, *, allow_expired: bool = False, json_response: bool = False):
     """
     Phase 4 + Stage 5B Exit Gating Decorator:
     - Admin/Superadmin/Staff: bypass gating.
-    - Unauthenticated: redirects to /intern/login (or 401 JSON if AJAX).
+    - Unauthenticated: redirects to /intern/login or returns 401 for JSON endpoints.
     - Stage < 3 (Under Review): flashes info message, redirects to /portal (or 403 JSON).
     - Stage == 3 (Selected Unpaid): flashes warning, redirects to /portal/offer (or 403 JSON).
     - Stage == 4 (Payment Reconciling): flashes info message, redirects to /portal (or 403 JSON).
@@ -5319,7 +5319,7 @@ def require_confirmed_fellow(f=None, *, allow_expired: bool = False):
             # 2. Resolve current intern session
             user = get_current_intern()
             is_ajax = bool(
-                request.is_json
+                json_response or request.is_json
                 or (request.headers.get("Accept") and "application/json" in request.headers.get("Accept"))
                 or request.headers.get("X-Requested-With") == "XMLHttpRequest"
             )
@@ -6711,6 +6711,7 @@ def sitemap_xml():
     return Response(xml, mimetype="application/xml")
 
 
+@app.get("/intern/login")
 @app.route("/signin")
 def signin_page():
     """Redirect to index with hash — index.html handles the panel."""
@@ -9821,10 +9822,8 @@ def staff_login():
 
 @app.route("/staff/logout")
 def staff_logout():
-    session.pop("staff_id", None)
-    session.pop("staff_email", None)
-    session.pop("staff_name", None)
-    return redirect("/staff/login")
+    invalidate_session(get_session_token_from_request())
+    return _clear_session_cookie(redirect("/staff/login"))
 
 
 @app.route("/staff/dashboard", methods=["GET"])

@@ -1,8 +1,11 @@
 import os
 import sys
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from datetime import datetime, timedelta
+
+import pytest
 
 # Add portal root to sys.path
 PORTAL_DIR = Path(__file__).resolve().parent.parent
@@ -15,11 +18,14 @@ os.environ["DATABASE_URL"] = ""
 from app import app, get_db, create_session
 
 
+@pytest.mark.usefixtures("local_portal_database")
 class TestMentorSlots(unittest.TestCase):
     def setUp(self):
         app.config["TESTING"] = True
-        app.config["WTF_CSRF_ENABLED"] = False
         self.client = app.test_client()
+        with self.client.session_transaction() as session:
+            session["_csrf"] = "mentor-booking-test"
+        self.client.environ_base["HTTP_X_CSRF_TOKEN"] = "mentor-booking-test"
 
         with get_db() as conn:
             conn.execute("DELETE FROM mentor_session_bookings WHERE intern_id IN (9101, 9102)")
@@ -34,7 +40,7 @@ class TestMentorSlots(unittest.TestCase):
             # Intern 1: With regular domain
             conn.execute("""
                 INSERT INTO enrollments (id, name, email, phone, college, domain, joining_date, payment_status, amount, timestamp)
-                VALUES (9101, 'Aditi Rao', 'aditi.slots@test.dbert.in', '9876543210', 'IIT Madras', 'Full Stack Web Development', '2026-11-09', 'Verified', 499, '2026-11-09 10:00:00')
+                VALUES (9101, 'Aditi Rao', 'aditi.slots@test.dbert.in', '9876543210', 'IIT Madras', 'Full Stack Web Development', date('now'), 'Verified', 499, datetime('now'))
             """)
             conn.execute("""
                 INSERT INTO intern_accounts (id, name, email, domain, is_active)
@@ -44,7 +50,7 @@ class TestMentorSlots(unittest.TestCase):
             # Intern 2: Without domain (NULL domain)
             conn.execute("""
                 INSERT INTO enrollments (id, name, email, phone, college, domain, joining_date, payment_status, amount, timestamp)
-                VALUES (9102, 'Varun Nair', 'varun.nodomain@test.dbert.in', '9876543211', 'NIT Trichy', NULL, '2026-11-09', 'Verified', 499, '2026-11-09 10:00:00')
+                VALUES (9102, 'Varun Nair', 'varun.nodomain@test.dbert.in', '9876543211', 'NIT Trichy', NULL, date('now'), 'Verified', 499, datetime('now'))
             """)
             conn.execute("""
                 INSERT INTO intern_accounts (id, name, email, domain, is_active)
@@ -76,7 +82,10 @@ class TestMentorSlots(unittest.TestCase):
     def test_unauthenticated_redirect(self):
         res = self.client.get("/mentors/slots")
         self.assertEqual(res.status_code, 302)
-        self.assertTrue("/#signin" in res.headers.get("Location", ""))
+        self.assertEqual(res.headers["Location"], "/intern/login")
+        login = self.client.get(res.headers["Location"])
+        self.assertEqual(login.status_code, 302)
+        self.assertEqual(login.headers["Location"], "/#signin")
 
     def test_mentor_slots_page_loads_with_domain(self):
         token = create_session("aditi.slots@test.dbert.in", "intern")
@@ -85,8 +94,11 @@ class TestMentorSlots(unittest.TestCase):
         res = self.client.get("/mentors/slots")
         self.assertEqual(res.status_code, 200)
         html = res.data.decode("utf-8")
-        self.assertIn("Select Domain Track & Mentor", html)
-        self.assertIn("rawSlots", html)
+        self.assertIn("Choose a track and mentor", html)
+        self.assertIn('id="mentorSelect"', html)
+        self.assertIn('data-endpoint="/mentors/slots/9999/book"', html)
+        self.assertIn('data-domain="Full Stack Web Development" aria-pressed="true"', html)
+        self.assertIn("js/mentor-booking.js", html)
         self.assertIn("Full Stack Web Development", html)
 
     def test_mentor_slots_page_loads_with_null_domain(self):
@@ -97,7 +109,8 @@ class TestMentorSlots(unittest.TestCase):
         res = self.client.get("/mentors/slots")
         self.assertEqual(res.status_code, 200)
         html = res.data.decode("utf-8")
-        self.assertIn("Select Domain Track & Mentor", html)
+        self.assertIn("Choose a track and mentor", html)
+        self.assertIn('data-domain="All Tracks" aria-pressed="true"', html)
         self.assertIn("All Tracks", html)
 
     def test_book_slot_and_cancel_slot(self):
@@ -125,6 +138,13 @@ class TestMentorSlots(unittest.TestCase):
         self.assertEqual(res_book_again.status_code, 400)
         data_again = res_book_again.get_json()
         self.assertEqual(data_again["status"], "error")
+        with get_db() as conn:
+            self.assertEqual(conn.execute(
+                "SELECT seats_booked FROM mentor_availability_slots WHERE id = 9999"
+            ).fetchone()[0], 1)
+            self.assertEqual(conn.execute(
+                "SELECT COUNT(*) FROM notifications WHERE intern_id = 9101 AND kind = 'mentorship'"
+            ).fetchone()[0], 1)
 
         # 4. Cancel reservation
         res_cancel = self.client.post("/mentors/slots/9999/cancel")
@@ -148,12 +168,11 @@ class TestMentorSlots(unittest.TestCase):
         res_book = self.client.post("/mentors/slots/9999/book")
         self.assertEqual(res_book.status_code, 200)
 
-        # 2. Mentor (staff id 1: dbert_admin_prod@dbert.in) logs in
-        token_staff = create_session("dbert_admin_prod@dbert.in", "staff")
+        # 2. Authenticate the actual owner of the test slot.
+        with get_db() as conn:
+            owner = conn.execute("SELECT email FROM staff_accounts WHERE id = 1").fetchone()
+        token_staff = create_session(owner["email"], "staff")
         self.client.set_cookie("dbert_session", token_staff)
-        with self.client.session_transaction() as sess:
-            sess["staff_id"] = 1
-            sess["staff_name"] = "DBERT Admin Staff"
 
         # 3. Request /staff/mentor-slots
         res_slots = self.client.get("/staff/mentor-slots")
@@ -161,15 +180,29 @@ class TestMentorSlots(unittest.TestCase):
         html = res_slots.data.decode("utf-8")
 
         # 4. Verify attendee roster rendered
-        self.assertIn("1 Interns View", html)
+        self.assertIn("<summary>1 attendee</summary>", html)
+        self.assertIn("1 / 30 Interns", html)
         self.assertIn("Aditi Rao", html)
         self.assertIn("aditi.slots@test.dbert.in", html)
-        self.assertIn("https://meet.google.com/dbert-mentor-slot-9999", html)
+        self.assertIn("Meeting link pending", html)
+        self.assertNotIn("https://meet.google.com/dbert-mentor-slot-9999", html)
         self.assertNotIn('href="None"', html)
+        meeting = "https://meet.example.test/session-9999"
+        update = self.client.post("/staff/mentor-slots/9999/details", data={"meeting_link": meeting})
+        self.assertEqual(update.status_code, 303)
+        roster = self.client.get("/staff/mentor-slots").get_data(as_text=True)
+        self.assertIn(f'href="{meeting}"', roster)
+        self.client.set_cookie("dbert_session", token_intern)
+        learner = self.client.get("/mentors/slots").get_data(as_text=True)
+        self.assertIn(f'href="{meeting}"', learner)
 
     def test_dev_impersonate_mentor_faculty(self):
-        # Test impersonating Dr. Ananya Sen
-        res = self.client.get("/dev/impersonate?email=ananya.sen@dbert.in&target=/staff/mentor-slots")
+        url = "/dev/impersonate?email=ananya.sen@dbert.in&target=/staff/mentor-slots"
+        with patch.dict(os.environ, ENABLE_LOCAL_DEV_QA="0"):
+            self.assertEqual(self.client.get(url).status_code, 404)
+        with patch.dict(os.environ, ENABLE_LOCAL_DEV_QA="1"):
+            self.assertEqual(self.client.get(url, headers={"X-Forwarded-For": "192.0.2.1"}).status_code, 404)
+            res = self.client.get(url)
         self.assertEqual(res.status_code, 302)
         self.assertTrue(res.headers["Location"].endswith("/staff/mentor-slots"))
 

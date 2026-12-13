@@ -9,7 +9,8 @@ def test_tasks_list_unauthenticated_redirects(app_client):
     # 1. Unauthenticated browser visitor accessing /tasks
     resp = client.get("/tasks")
     assert resp.status_code == 302
-    assert resp.headers.get("Location") == "/#signin"
+    assert resp.headers["Location"] == "/intern/login"
+    assert client.get(resp.headers["Location"]).headers["Location"] == "/#signin"
 
     # Session cookie should store next target
     with client.session_transaction() as sess:
@@ -46,7 +47,8 @@ def test_task_detail_unauthenticated(app_client):
     # Browser GET /tasks/<id> -> 302 to /#signin with next stashed
     resp = client.get(f"/tasks/{task_id}")
     assert resp.status_code == 302
-    assert resp.headers.get("Location") == "/#signin"
+    assert resp.headers["Location"] == "/intern/login"
+    assert client.get(resp.headers["Location"]).headers["Location"] == "/#signin"
 
     with client.session_transaction() as sess:
         assert sess.get("next") == f"/tasks/{task_id}"
@@ -72,11 +74,17 @@ def test_tasks_authenticated_access(app_client):
 
     # Log in as intern
     login_as_intern(client, db_path, email="task_auth_intern@test.com", password="SecurePassword123")
+    # Only confirmed fellows can view bounties. Signing in alone grants no access.
+    assert client.get("/tasks").status_code == 302
+    with get_db() as conn:
+        conn.execute("UPDATE intern_accounts SET signup_stage=5 WHERE email=?", ("task_auth_intern@test.com",))
+        conn.commit()
 
     # Access /tasks -> 200 HTML
     resp = client.get("/tasks")
     assert resp.status_code == 200
-    assert b"Open Bounty Tasks" in resp.data
+    assert b"<h1>Sprint Tasks &amp; Coin Perks</h1>" in resp.data
+    assert b"All Open Bounties" in resp.data
     assert b"Python Micro-Task" in resp.data
 
     # Access /tasks/<id> -> 200 JSON
