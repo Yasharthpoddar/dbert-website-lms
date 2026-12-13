@@ -7,6 +7,7 @@ import pytest
 from services.enrollment_payment_claims import (
     PaymentClaimError,
     create_payment_claim_schema,
+    migrate_enrollment_email_uniqueness,
     review_payment_claim,
     submit_payment_claim,
 )
@@ -214,3 +215,32 @@ def test_legacy_claim_migration_preserves_pending_and_reviewed_receipts(database
     assert database.execute("SELECT * FROM enrollment_payment_claims ORDER BY id").fetchall() == old_rows
     new_claim = _claim(submission_id="other-receipt", utr="DEMO00000003", payment_type="launchpad", amount=7999)
     assert _submit(database, new_claim)[0]["status"] == "pending"
+
+
+def test_older_database_rejoin_preserves_history_and_foreign_keys():
+    with sqlite3.connect(":memory:") as conn:
+        conn.executescript("""
+            PRAGMA foreign_keys=ON;
+            CREATE TABLE enrollments (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE, amount INTEGER);
+            CREATE INDEX enrollment_amount_idx ON enrollments(amount);
+            CREATE TABLE offer (enrollment_id INTEGER REFERENCES enrollments(id));
+            INSERT INTO enrollments(id,email,amount) VALUES (61, 'returning@example.test', 1999);
+            INSERT INTO offer VALUES (61);
+        """)
+        migrate_enrollment_email_uniqueness(conn)
+        migrate_enrollment_email_uniqueness(conn)
+        conn.execute("INSERT INTO enrollments(email,amount) VALUES ('returning@example.test',1999)")
+        assert conn.execute("SELECT id FROM enrollments ORDER BY id").fetchall() == [(61,), (62,)]
+        assert conn.execute("SELECT enrollment_id FROM offer").fetchall() == [(61,)]
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+        assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+        assert conn.execute("SELECT name FROM sqlite_master WHERE name='enrollment_amount_idx'").fetchone()
+
+
+def test_admin_claim_verification_cannot_reactivate_disabled_account(database):
+    database.execute("INSERT INTO intern_accounts(email, is_active) VALUES (?,0)", (_claim()["email"],))
+    _submit(database, _claim())
+    with pytest.raises(PaymentClaimError, match="Reactivate"):
+        _verify(database, _claim())
+    assert database.execute("SELECT status FROM enrollment_payment_claims").fetchone()[0] == "pending"
+    assert database.execute("SELECT is_active FROM intern_accounts").fetchone()[0] == 0

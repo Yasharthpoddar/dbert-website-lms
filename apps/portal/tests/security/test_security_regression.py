@@ -359,10 +359,24 @@ class TestSecurityHeaders:
             assert "public" in cache_control
             assert "max-age" in cache_control
 
-    def test_admin_screenshot_download_headers(self, app_client):
-        """Admin screenshot download paths enforce nosniff and attachment disposition."""
-        client, db_path = app_client
+    def test_admin_screenshot_download_headers(self, app_client, monkeypatch, tmp_path):
+        """An error must not trigger a download. Only an authorized preview returns image bytes."""
+        client, _ = app_client
+        monkeypatch.setitem(flask_app.config, "UPLOAD_FOLDER", str(tmp_path))
+        proof = b"\x89PNG\r\n\x1a\nprivate-receipt"
+        (tmp_path / "test_proof.png").write_bytes(proof)
         resp = client.get("/admin/screenshot/test_proof.png")
-        # Regardless of whether file exists or returns 401/404, headers interceptor sets download policy
+        assert resp.status_code == 401
+        assert proof not in resp.data
         assert resp.headers.get("X-Content-Type-Options") == "nosniff"
-        assert resp.headers.get("Content-Disposition") == "attachment"
+        assert "Content-Disposition" not in resp.headers
+
+        with client.session_transaction() as session:
+            session.update(admin_id=1, role="admin")
+        with client.get("/admin/screenshot/test_proof.png") as preview:
+            assert preview.status_code == 200
+            assert preview.data == proof
+            assert preview.mimetype == "image/png"
+            assert preview.headers["Content-Disposition"] == "inline"
+            assert preview.headers["X-Content-Type-Options"] == "nosniff"
+            assert preview.cache_control.private and preview.cache_control.no_store

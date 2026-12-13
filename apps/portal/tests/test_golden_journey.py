@@ -36,7 +36,7 @@ from tests.conftest import (
 from app import (
     app, get_db, set_password_hash, create_session, AUTH_COOKIE,
     STAGE_APP_REQUIRED, STAGE_UNDER_REVIEW, STAGE_SELECTED, STAGE_PAYMENT_PENDING, STAGE_CONFIRMED,
-    STATUS_UNDER_REVIEW, STATUS_SELECTED, STATUS_ACCEPTED, get_selectable_mondays
+    STATUS_APPLY_PENDING, STATUS_UNDER_REVIEW, STATUS_SELECTED, STATUS_ACCEPTED, get_selectable_mondays
 )
 from services.application_service import transition_application
 from services.enrollment_service import transition_enrollment
@@ -92,7 +92,8 @@ class TestGoldenApplicantJourney:
 
             app_row = conn.execute("SELECT * FROM applications WHERE LOWER(email)=?", (candidate_email,)).fetchone()
             assert app_row is not None
-            assert app_row["status"] == STATUS_UNDER_REVIEW
+            # Stage 1 creates a draft. Only the completed SOP enters the review queue.
+            assert app_row["status"] == STATUS_APPLY_PENDING
             app_id = app_row["id"]
 
         # -------------------------------------------------------------
@@ -365,7 +366,10 @@ class TestGoldenApplicantJourney:
 
         bad_sub = client.post(f"/tasks/{t_id}/submit", json={"submission_content": "Early submit"})
         assert bad_sub.status_code == 403
-        assert "enrollment required" in bad_sub.get_json().get("message", "").lower()
+        assert bad_sub.get_json()["status"] == "error"
+        assert "application is currently under review" in bad_sub.get_json()["message"].lower()
+        with get_db() as conn:
+            assert not conn.execute("SELECT 1 FROM task_submissions WHERE task_id=?", (t_id,)).fetchone()
 
         # 2. Non-existent certificate returns 404
         ghost_cert = client.get("/portal/certificate/DBERT-VERIFIED-NONEXISTENT")

@@ -32,7 +32,19 @@ class PaymentClaimError(ValueError):
 
 
 def migrate_enrollment_email_uniqueness(conn):
-    """Older SQLite installs allowed only one cohort per learner email."""
+    """Older enrollment tables allowed only one cohort per learner email."""
+    if getattr(conn, "dialect", "") == "postgres":
+        # Only remove the former single-email constraint. Composite, primary
+        # and application-specific indexes remain untouched.
+        constraint = conn.execute("""
+            SELECT c.conname FROM pg_constraint c JOIN pg_attribute a
+              ON a.attrelid=c.conrelid AND a.attname='email'
+            WHERE c.conrelid='enrollments'::regclass AND c.contype='u'
+              AND c.conkey=ARRAY[a.attnum] AND c.conname='enrollments_email_key'
+        """).fetchone()
+        if constraint:
+            conn.execute("ALTER TABLE enrollments DROP CONSTRAINT enrollments_email_key")
+        return
     query = "SELECT sql FROM sqlite_master WHERE type='table' AND name='enrollments'"
     row = conn.execute(query).fetchone()
     legacy = re.compile(r"\b(email\s+TEXT\s+NOT\s+NULL)\s+UNIQUE\b", re.I)
@@ -54,8 +66,8 @@ def migrate_enrollment_email_uniqueness(conn):
                 AND type IN ('index','trigger') AND sql IS NOT NULL
             """).fetchall()
             sequence = conn.execute("SELECT seq FROM sqlite_sequence WHERE name='enrollments'").fetchone()
-            new_ddl = re.sub(r"(?i)^(CREATE TABLE\s+)["`\[]?enrollments["`\]]?",
-                             r"\1enrollments_with_cohorts", legacy.sub(r"\1", ddl, count=1), count=1)
+            columns = ddl[ddl.index("("):]
+            new_ddl = "CREATE TABLE enrollments_with_cohorts " + legacy.sub(r"\1", columns, count=1)
             conn.execute(new_ddl)
             conn.execute("INSERT INTO enrollments_with_cohorts SELECT * FROM enrollments")
             conn.execute("DROP TABLE enrollments")
@@ -149,6 +161,19 @@ def _field(data, *keys, limit):
     return ""
 
 
+def lock_receipt_intake(conn, email, utr):
+    """Serialize the website and LMS receipt checks until the caller commits."""
+    if getattr(conn, "dialect", "") == "postgres":
+        # Rows may not exist yet. Always acquire the two key types in this order.
+        conn.execute("SELECT pg_advisory_xact_lock(hashtext('receipt-owner'), hashtext(?))",
+                     (email.strip().lower(),)).fetchone()
+        if utr:
+            conn.execute("SELECT pg_advisory_xact_lock(hashtext('receipt-utr'), hashtext(?))",
+                         (utr.upper(),)).fetchone()
+    elif not getattr(conn, "raw_connection", conn).in_transaction:
+        conn.execute("BEGIN IMMEDIATE")
+
+
 def submit_payment_claim(conn, data, now, normalize_domain):
     """Insert a claim or return the existing receipt for an equivalent retry."""
     if not isinstance(data, dict):
@@ -182,6 +207,14 @@ def submit_payment_claim(conn, data, now, normalize_domain):
         submission_note = ("[REJOIN_NEW_COHORT] " + submission_note).strip()
     if not full_name:
         raise PaymentClaimError("A full name is required.")
+
+    lock_receipt_intake(conn, email, utr)
+    if conn.execute("""
+        SELECT 1 FROM enrollments WHERE (UPPER(utr)=? OR UPPER(utr_number)=?)
+          AND payment_status IN ('Pending Verification','Pending','Submitted','Under Review')
+        LIMIT 1
+    """, (utr, utr)).fetchone():
+        raise PaymentClaimError("This reference is already awaiting review in the portal.", 409)
 
     inserted = conn.execute("""
         INSERT INTO enrollment_payment_claims

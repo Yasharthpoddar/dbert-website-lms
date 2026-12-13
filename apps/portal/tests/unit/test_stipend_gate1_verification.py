@@ -1,43 +1,40 @@
-import sys
-import os
+"""A provisional credential offers the current Fellowship or sprint path, never the retired fee."""
+
 import unittest
-import requests
 
+import pytest
+from bs4 import BeautifulSoup
+
+from app import app
+
+
+@pytest.mark.usefixtures("local_seeded_portal")
 class TestStipendGate1Verification(unittest.TestCase):
-    BASE_URL = "http://127.0.0.1:5001"
-
     def setUp(self):
-        self.session = requests.Session()
-        # Impersonate Gate 1 locked candidate holding Provisional CERT-DBERT-2026-FSD-901
-        res = self.session.get(
-            f"{self.BASE_URL}/dev/impersonate?email=stipend_gate1_locked@dbert.test",
-            allow_redirects=False
-        )
-        self.assertIn(res.status_code, (200, 302))
+        self.session = app.test_client()
+        response = self.session.get("/dev/impersonate?email=stipend_gate1_locked@dbert.test")
+        self.assertEqual(response.status_code, 302)
 
-    def test_gate1_renders_299_verification_and_no_1500_balance(self):
-        """Verifies Gate 1 displays ₹299 official verification gateway and removes ₹1,500 balance."""
-        res = self.session.get(f"{self.BASE_URL}/stipend/tasks")
+    def test_provisional_gate_offers_fellowship_and_sprints_without_retired_fees(self):
+        res = self.session.get("/stipend/tasks")
         self.assertEqual(res.status_code, 200)
-        html = res.text
-
-        # 1. Provisional cert should be identified
-        self.assertIn("CERT-DBERT-2026-FSD-901", html)
-
-        # 2. Gate 1 text must mention ₹299 official credential verification
-        self.assertIn("₹299 official credential verification", html)
-        self.assertIn("OPTION A: COMPLETE ₹299 VERIFICATION &amp; UNLOCK STIPEND", html)
-        self.assertIn("Complete official <strong>₹299 project verification</strong>", html)
-        self.assertIn("Complete ₹299 Verification &amp; Unlock Stipend", html)
-
-        # 3. URL must deep link to /verify/unlock with certid and email
-        expected_unlock_url = "https://dbert.in/verify/unlock?certid=CERT-DBERT-2026-FSD-901&amp;email=stipend_gate1_locked@dbert.test"
-        self.assertIn(expected_unlock_url, html)
-
-        # 4. Must NOT mention ₹1,500 balance or /enroll/1999 anywhere on Gate 1
+        html = res.get_data(as_text=True)
+        doc = BeautifulSoup(html, "html.parser")
+        cert_id = "CERT-DBERT-2026-FSD-901"
+        gate = doc.select_one(".gate-card")
+        self.assertIsNotNone(gate)
+        self.assertIn(cert_id, gate.get_text())
+        self.assertIn("Provisional", gate.get_text())
+        self.assertIn("OPTION A: ₹1,999 ALL-INCLUSIVE FELLOWSHIP", gate.get_text())
+        self.assertIn("OPTION B: COMPLETE SPRINT PILLARS ON LMS", gate.get_text())
+        self.assertIsNotNone(gate.select_one('a[href="/tasks"]'))
+        links = gate.select('a[href^="https://dbert.in/enroll/1999"]')
+        self.assertEqual(len(links), 1)
+        self.assertEqual(links[0]["href"], f"https://dbert.in/enroll/1999?certid={cert_id}&email=stipend_gate1_locked@dbert.test")
+        self.assertNotIn("₹299", html)
+        self.assertNotIn("/verify/unlock?", str(gate))
         self.assertNotIn("₹1,500", html)
         self.assertNotIn("1,500 balance", html)
-        self.assertNotIn("enroll/1999", html)
 
 
 if __name__ == "__main__":

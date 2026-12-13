@@ -1,6 +1,7 @@
 import os
 import sys
 import unittest
+import pytest
 from pathlib import Path
 
 # Add portal root to sys.path
@@ -14,6 +15,7 @@ os.environ["DATABASE_URL"] = ""
 from app import app, get_db, create_session, get_or_create_offer_letter
 
 
+@pytest.mark.usefixtures("local_portal_database")
 class TestOfferLetterPortal(unittest.TestCase):
     def setUp(self):
         app.config["TESTING"] = True
@@ -61,6 +63,7 @@ class TestOfferLetterPortal(unittest.TestCase):
 
     def tearDown(self):
         with get_db() as conn:
+            conn.execute("DELETE FROM course_enrollments WHERE intern_id IN (8801,8802,8803)")
             conn.execute("DELETE FROM intern_offer_letters WHERE email LIKE '%@testoffer.dbert.in'")
             conn.execute("DELETE FROM enrollments WHERE email LIKE '%@testoffer.dbert.in'")
             conn.execute("DELETE FROM applications WHERE email LIKE '%@testoffer.dbert.in'")
@@ -80,7 +83,11 @@ class TestOfferLetterPortal(unittest.TestCase):
         res = self.client.get("/portal/offer", headers={"X-Session-Token": token})
         self.assertEqual(res.status_code, 200)
         content = res.get_data(as_text=True)
-        self.assertIn("Official Offer Letter Gated", content)
+        self.assertIn("Application Under Active Mentor Review", content)
+        self.assertNotIn('id="offerSignForm"', content)
+        self.assertNotIn('id="depositSubmitForm"', content)
+        self.assertNotIn('href="/portal/offer/print"', content)
+        self.assertEqual(self.client.get("/portal/offer/print", headers={"X-Session-Token": token}).status_code, 302)
 
     def test_selected_unverified_candidate_signs_first_and_pdf_remains_deposit_gated(self):
         """Selected candidate can review and digitally sign offer first; PDF download is gated until deposit is verified."""
@@ -88,8 +95,11 @@ class TestOfferLetterPortal(unittest.TestCase):
         res = self.client.get("/portal/offer", headers={"X-Session-Token": token})
         self.assertEqual(res.status_code, 200)
         content = res.get_data(as_text=True)
-        self.assertIn("Appointment Terms Preview", content)
-        self.assertIn("PREVIEW ONLY", content)
+        self.assertIn("Step 2: Awaiting Candidate Signature", content)
+        self.assertIn('id="screenOfferReview"', content)
+        self.assertIn('id="offerSignForm"', content)
+        self.assertNotIn("Download Official Signed PDF", content)
+        self.assertNotIn('id="depositSubmitForm"', content)
 
         # Signing succeeds immediately in Read & Sign First model
         res_sign = self.client.post(
@@ -154,7 +164,8 @@ class TestOfferLetterPortal(unittest.TestCase):
         res_view = self.client.get("/portal/offer", headers={"X-Session-Token": token})
         self.assertEqual(res_view.status_code, 200)
         view_content = res_view.get_data(as_text=True)
-        self.assertIn("STATUS: ACCEPTED", view_content)
+        self.assertIn("Appointment Agreement Digitally Signed &amp; Accepted", view_content)
+        self.assertIn("Official Signed PDF Download Unlocked", view_content)
         self.assertIn("Download Official Signed PDF", view_content)
 
         # 4. Verify /portal/offer/print returns printable view

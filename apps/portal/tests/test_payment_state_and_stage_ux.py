@@ -14,6 +14,9 @@ os.environ.setdefault("TESTING", "true")
 import app as portal_app  # noqa: E402
 
 
+pytestmark = pytest.mark.usefixtures("local_seeded_portal")
+
+
 @pytest.fixture()
 def client():
     portal_app.app.config["TESTING"] = True

@@ -1,5 +1,6 @@
 # Canonical app â€” promoted from templates/app.py on 2026-06-04
 from services.intern_profile import AttendanceService, TaskSummaryService, ApplicationSummaryService
+from services.enrollment_payment_claims import lock_receipt_intake
 from flask import Flask, render_template, request, jsonify, send_file, send_from_directory, Response, make_response, redirect, session, abort, g, has_request_context, flash, stream_with_context, url_for
 from urllib.parse import quote
 from functools import wraps
@@ -2156,6 +2157,21 @@ def auto_enroll_intern_in_domain_courses(conn, intern_id, domain, email=None, *,
     return enrolled_count
 
 
+def _payment_is_verified(enrollment):
+    """Only a verified ledger entry can turn a submitted receipt into credit."""
+    return bool(enrollment and (enrollment["payment_status"] or "").strip().lower() in ("accepted", "verified", "approved"))
+
+
+def _manual_receipt_in_use(conn, email, utr):
+    """A pending upload can be corrected, but a credited or separately claimed UTR cannot be reused."""
+    return bool(utr and conn.execute(
+        """SELECT 1 FROM enrollments WHERE (utr=? OR utr_number=?)
+           AND (LOWER(email) != LOWER(?) OR LOWER(TRIM(payment_status)) IN ('accepted', 'verified', 'approved'))
+           UNION ALL SELECT 1 FROM enrollment_payment_claims WHERE utr_number=? LIMIT 1""",
+        (utr, utr, email, utr),
+    ).fetchone())
+
+
 def get_intern_flow_state(conn, email):
     """Evaluates the exact 5-stage lifecycle state for any intern dynamically:
     Stage 1: APPLICATION_REQUIRED (no application or undeclared domain)
@@ -2218,13 +2234,13 @@ def get_intern_flow_state(conn, email):
         except Exception as e:
             log_error("auto-heal-domain", e)
 
-    has_paid_deposit = bool(
-        (enr and (enr.get("payment_status") in ("Accepted", "Verified") or (enr.get("amount_paid") or 0) >= 499 or enr.get("deposit_paid") == 1)) or
+    verified = _payment_is_verified(enr)
+    has_paid_deposit = verified or (not enr and bool(
         (app_row and app_row.get("status") in (STATUS_ACCEPTED, STATUS_ENROLLED)) or
         (offer_row and offer_row.get("caution_deposit_status") == "VERIFIED")
-    )
+    ))
     has_paid_balance = bool(
-        enr and (float(enr.get("amount_paid") or enr.get("amount") or 0) >= PAID_PROGRAM_AMOUNT or enr.get("balance_paid") == 1)
+        verified and (float(enr.get("amount_paid") or enr.get("amount") or 0) >= PAID_PROGRAM_AMOUNT or enr.get("balance_paid") == 1)
     )
 
     days_since_joining = 0
@@ -2251,14 +2267,13 @@ def get_intern_flow_state(conn, email):
     }
 
     # Check Stage 5: Accepted (Confirmed)
-    is_confirmed = bool(
-        (enr and enr["payment_status"] in ("Accepted", "Verified")) or
+    is_confirmed = verified or (not enr and bool(
         (app_row and app_row["status"] in (STATUS_ACCEPTED, STATUS_ENROLLED, STATUS_PAID_ENROLLED)) or
         (offer_row and (
             (offer_row.get("caution_deposit_status") == "VERIFIED" and offer_row.get("signature_name")) or
             (offer_row.get("pdf_unlocked") == 1 and offer_row.get("signature_name"))
         ))
-    )
+    ))
     if is_confirmed:
         is_tenure_expired, grace_end_display = compute_tenure_expiration(
             conn, acct["id"] if acct else 0, email_clean
@@ -2282,7 +2297,7 @@ def get_intern_flow_state(conn, email):
 
     # Check Stage 4: Payment Verification Pending
     has_receipt = bool(enr and ((enr["payment_screenshot"] or "").strip() or (enr.get("utr") or "").strip() or enr.get("deposit_paid") == 1))
-    is_payment_pending = bool(
+    is_payment_pending = bool(enr and enr["payment_status"] != "Rejected") and bool(
         (has_receipt and enr["payment_status"] in ("Pending Verification", "Pending", "Submitted", "Under Review")) or
         (app_row and app_row["status"] == STATUS_ENROLLMENT_PENDING and has_receipt) or
         (offer_row and offer_row.get("signature_name") and offer_row.get("caution_deposit_status") == "PENDING" and (enr and (enr.get("utr") or (enr.get("payment_screenshot") or "").strip())))
@@ -2344,7 +2359,7 @@ def get_intern_flow_state(conn, email):
             "acct": acct, "app_row": app_row, "enr": enr,
             "domain": domain,
             "is_accepted": False,
-            "can_upload_payment": True,  # Fast-track deposit allowed
+            "can_upload_payment": True,  # Direct paid track remains available before selection.
         }
         res.update(balance_flags)
         return res
@@ -3168,6 +3183,7 @@ def init_db():
             lock_key = "hashtext(current_schema()), hashtext('dbert-platform-schema')"
             conn.execute(f"SELECT pg_advisory_lock({lock_key})").fetchone()
             try:
+                migrate_enrollment_email_uniqueness(conn)
                 create_payment_claim_schema(conn)
                 create_gateway_order_schema(conn)
                 for col, definition in ENROLLMENT_PAYMENT_COLUMNS:
@@ -7094,12 +7110,7 @@ def get_or_create_offer_letter(email: str, conn=None):
             (email_clean,)
         ).fetchone()
 
-        is_deposit_verified = bool(
-            enr and (
-                (enr["payment_status"] or "").strip().lower() in ("verified", "accepted", "approved")
-                or enr["amount"] == 499
-            )
-        )
+        is_deposit_verified = _payment_is_verified(enr)
 
         if row:
             offer_dict = dict(row)
@@ -7253,12 +7264,13 @@ def portal_offer_page():
                 return resp
 
             offer = get_or_create_offer_letter(email, conn=conn)
-            is_deposit_verified = bool(offer and offer.get("caution_deposit_status") == "VERIFIED")
+            is_deposit_verified = bool(offer and offer.get("caution_deposit_status") == "VERIFIED"
+                                       and (not enr or _payment_is_verified(enr)))
 
             # Auto-reconcile deposit verification if enrollment or application is marked verified/accepted
             if not is_deposit_verified and (
-                (enr and (enr.get("payment_status") in ("Accepted", "Verified") or enr.get("deposit_paid") == 1 or (enr.get("amount_paid") or 0) >= 499)) or
-                (app_row and app_row.get("status") in (STATUS_ACCEPTED, STATUS_ENROLLED))
+                _payment_is_verified(enr) or
+                (not enr and app_row and app_row.get("status") in (STATUS_ACCEPTED, STATUS_ENROLLED))
             ):
                 is_deposit_verified = True
                 if offer:
@@ -7273,7 +7285,7 @@ def portal_offer_page():
             preview_mode = not is_deposit_verified
             is_signed = bool(offer and offer.get("signature_name") and offer.get("accepted_at"))
             is_paid_1999 = bool(
-                enr and (
+                _payment_is_verified(enr) and (
                     (enr.get("product") or "").strip().lower() == "fellowship_1999"
                     or (enr.get("amount") or 0) >= 1999
                 )
@@ -7332,7 +7344,12 @@ def portal_offer_sign():
             if not offer:
                 return jsonify({"status": "error", "message": "Offer record not found."}), 404
 
-            is_deposit_verified = bool(offer.get("caution_deposit_status") == "VERIFIED")
+            enrollment = conn.execute(
+                "SELECT payment_status FROM enrollments WHERE LOWER(email)=? ORDER BY id DESC LIMIT 1",
+                (email,),
+            ).fetchone()
+            is_deposit_verified = (_payment_is_verified(enrollment) if enrollment
+                                   else offer.get("caution_deposit_status") == "VERIFIED")
             pdf_unlocked = 1 if is_deposit_verified else 0
 
             conn.execute("""
@@ -7389,21 +7406,16 @@ def portal_offer_print():
             else:
                 offer = dict(offer)
 
-            if offer and not offer.get("pdf_unlocked"):
-                flow_st = get_intern_flow_state(conn, email)
-                if flow_st.get("stage_num", 0) >= 4 or flow_st.get("is_accepted"):
-                    offer["pdf_unlocked"] = 1
-                    conn.execute("UPDATE intern_offer_letters SET pdf_unlocked = 1 WHERE id = ?", (offer["id"],))
-                    if hasattr(conn, "commit"):
-                        conn.commit()
-
-            if not offer or not offer.get("pdf_unlocked"):
-                return redirect("/portal/offer")
-
             enr = conn.execute(
                 "SELECT * FROM enrollments WHERE LOWER(email) = ? ORDER BY id DESC LIMIT 1",
                 (email,)
             ).fetchone()
+            confirmed = _payment_is_verified(enr) if enr else get_intern_flow_state(conn, email)["is_accepted"]
+            if not offer or not confirmed:
+                return redirect("/portal/offer")
+            if not offer.get("pdf_unlocked"):
+                conn.execute("UPDATE intern_offer_letters SET pdf_unlocked = 1 WHERE id = ?", (offer["id"],))
+                offer["pdf_unlocked"] = 1
 
             app_row = conn.execute(
                 "SELECT * FROM applications WHERE LOWER(email) = ? ORDER BY id DESC LIMIT 1",
@@ -7576,22 +7588,17 @@ def _intern_payment_verified(email):
     if not email:
         return False
     with get_db() as conn:
+        enrollment = conn.execute(
+            "SELECT payment_status FROM enrollments WHERE LOWER(email)=? ORDER BY id DESC LIMIT 1",
+            (email.strip().lower(),),
+        ).fetchone()
+        if enrollment:
+            return _payment_is_verified(enrollment)
         row = conn.execute(
             "SELECT 1 FROM applications WHERE LOWER(email)=? AND status IN (?, ?, ?) LIMIT 1",
             (email.strip().lower(), STATUS_ACCEPTED, STATUS_PAID_ENROLLED, STATUS_ENROLLED),
         ).fetchone()
-        if row:
-            return True
-        try:
-            enr = conn.execute(
-                "SELECT 1 FROM enrollments WHERE LOWER(email)=? AND (payment_status IN ('Verified', 'Accepted') OR amount >= 499) LIMIT 1",
-                (email.strip().lower(),)
-            ).fetchone()
-            if enr:
-                return True
-        except Exception:
-            pass
-        return False
+        return bool(row)
 
 
 def is_enrolled_or_accepted(email):
@@ -10547,8 +10554,13 @@ def handle_enrollment_accepted(conn, enrollment_id):
     if not enrollment_id:
         return
     enr = conn.execute("SELECT * FROM enrollments WHERE id=?", (enrollment_id,)).fetchone()
-    if not enr:
+    if not _payment_is_verified(enr):
         return
+    if enr["amount"] and not enr["amount_paid"]:
+        conn.execute("""
+            UPDATE enrollments SET amount_paid=amount, deposit_paid=1, balance_paid=?
+            WHERE id=?
+        """, (int(enr["amount"] >= PAID_PROGRAM_AMOUNT), enrollment_id))
     email = (enr["email"] or "").strip().lower()
     acct = conn.execute("SELECT id, name FROM intern_accounts WHERE LOWER(email)=?", (email,)).fetchone()
     if not acct:
@@ -18021,7 +18033,8 @@ def intern_me():
                 "label": flow_st["label"],
                 "domain": flow_st["domain"],
                 "is_accepted": flow_st["is_accepted"],
-                "can_upload_payment": flow_st["can_upload_payment"],
+                # The wizard submits a selection deposit. Direct program purchases use /paid/enroll.
+                "can_upload_payment": flow_st["stage"] == STAGE_SELECTED and flow_st["can_upload_payment"],
                 "has_paid_deposit": flow_st.get("has_paid_deposit", False),
                 "has_paid_balance": flow_st.get("has_paid_balance", False),
                 "balance_due": flow_st.get("balance_due", 1500),
@@ -18866,17 +18879,6 @@ def enroll():
         if not valid:
             return jsonify({"status": "error", "message": err}), 400
 
-        req_prog = (clean_text(request.form.get("program_name")) or "fellowship").lower()
-        if req_prog == "launchpad":
-            enrolled_amount = 7999
-            enrolled_product = "launchpad"
-        elif req_prog == "accelerate":
-            enrolled_amount = 4999
-            enrolled_product = "accelerate"
-        else:
-            enrolled_amount = int(PAID_PROGRAM_AMOUNT)
-            enrolled_product = "paid_program"
-
         chosen_domain = clean_text(request.form.get("domain"))
         if chosen_domain and chosen_domain not in VALID_DOMAINS:
             return jsonify({"status": "error", "message": "Invalid domain."}), 400
@@ -18899,7 +18901,6 @@ def enroll():
                 return jsonify({"status": "error", "message": "File must be a genuine PNG, JPEG, or PDF."}), 400
             # 8.5: store under a random uuid name with the sniffed extension (never trust user name).
             filename = f"{uuid.uuid4().hex}.{sniffed}"
-            file.save(os.path.join(app.config["UPLOAD_FOLDER"], filename))
         elif not utr_val:
             return jsonify({"status": "error", "message": "Either a payment screenshot or 12-digit UPI UTR is required."}), 400
         else:
@@ -18908,6 +18909,7 @@ def enroll():
         batch_label = make_batch_label(joining_date)
 
         with get_db() as conn:
+            lock_receipt_intake(conn, email, utr_val)
             acct = conn.execute(
                 "SELECT * FROM intern_accounts WHERE email=? AND is_active=1 LIMIT 1", (email,)
             ).fetchone()
@@ -18919,54 +18921,50 @@ def enroll():
             if not app_row:
                 return jsonify({"status": "error", "message": "Please submit your internship application first before enrolling."}), 400
 
-            # UTR Duplicate Collision Protection
-            if utr_val:
-                duplicate_utr = conn.execute(
-                    "SELECT id, email FROM enrollments WHERE utr=? AND LOWER(email) != LOWER(?) LIMIT 1",
-                    (utr_val, email)
-                ).fetchone()
-                if duplicate_utr:
-                    return jsonify({
-                        "status": "error",
-                        "message": f"This 12-digit UTR reference ({utr_val}) has already been recorded in the admissions ledger."
-                    }), 409
-
             if app_row["status"] in (STATUS_APPLY_PENDING, STATUS_ON_HOLD):
                 return jsonify({
                     "status": "error",
                     "message": "Please submit your internship application before confirming your seat."
                 }), 400
 
-            if app_row["status"] not in (STATUS_UNDER_REVIEW, STATUS_SELECTED, STATUS_ENROLLMENT_PENDING, STATUS_ENROLLED, STATUS_ACCEPTED, STATUS_PAID_ENROLLED):
-                return jsonify({"status": "error", "message": f"Enrollment not permitted in status '{app_row['status']}'."}), 400
+            if app_row["status"] not in (STATUS_SELECTED, STATUS_ENROLLMENT_PENDING, STATUS_ENROLLED, STATUS_ACCEPTED, STATUS_PAID_ENROLLED):
+                return jsonify({"status": "error", "message": "The application must be selected before submitting a deposit."}), 403
 
             domain_to_save = chosen_domain or (acct["domain"] if acct["domain"] and acct["domain"] != "Undeclared" else None) or (app_row["domain"] if app_row["domain"] and app_row["domain"] != "Undeclared" else None)
             if not domain_to_save:
                 return jsonify({"status": "error", "message": "Please select your internship domain."}), 400
 
+            existing = conn.execute(
+                "SELECT * FROM enrollments WHERE LOWER(email)=LOWER(?) ORDER BY id DESC LIMIT 1", (email,)
+            ).fetchone()
+            if _payment_is_verified(existing):
+                return jsonify({"status": "error", "message": "This enrollment is already verified. Use the balance or rejoin flow."}), 409
+            if _manual_receipt_in_use(conn, email, utr_val):
+                return jsonify({"status": "error", "message": "This transaction reference is already recorded."}), 409
+            if file and file.filename:
+                file.save(os.path.join(app.config["UPLOAD_FOLDER"], filename))
             if chosen_domain:
                 conn.execute("UPDATE intern_accounts SET domain=?, updated_at=? WHERE id=?", (chosen_domain, now_str(), acct["id"]))
                 conn.execute("UPDATE applications SET domain=?, updated_at=? WHERE id=?", (chosen_domain, now_str(), app_row["id"]))
-
-            existing = conn.execute("SELECT * FROM enrollments WHERE email=? LIMIT 1", (email,)).fetchone()
             saved_screenshot = filename or (existing["payment_screenshot"] if existing else f"utr_{utr_val}")
             if existing:
                 conn.execute("""
                     UPDATE enrollments SET application_id=?,timestamp=?,name=?,phone=?,city=?,college=?,course=?,
                     semester=?,year_of_passing=?,domain=?,joining_date=?,batch_label=?,payment_screenshot=?,
-                    utr=COALESCE(?, utr),payment_status='Pending Verification',updated_at=? WHERE email=?
+                    utr=?,utr_number=?,product='free_deposit',amount=499,amount_paid=0,deposit_paid=0,
+                    balance_paid=0,payment_status='Pending Verification',updated_at=? WHERE id=?
                 """, (app_row["id"], now_str(), acct["name"], acct["phone"], acct["city"], acct["college"],
                       acct["course"], acct["semester"], acct["year_of_passing"], domain_to_save,
-                      joining_date, batch_label, saved_screenshot, utr_val, now_str(), email))
+                      joining_date, batch_label, saved_screenshot, utr_val, utr_val, now_str(), existing["id"]))
             else:
                 conn.execute("""
                     INSERT INTO enrollments
                     (application_id,timestamp,name,email,phone,city,college,course,semester,
-                    year_of_passing,domain,joining_date,batch_label,payment_screenshot,utr,payment_status,product,amount,created_at,updated_at)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'free_deposit',499,?,?)
+                    year_of_passing,domain,joining_date,batch_label,payment_screenshot,utr,utr_number,payment_status,product,amount,created_at,updated_at)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'free_deposit',499,?,?)
                 """, (app_row["id"], now_str(), acct["name"], email, acct["phone"], acct["city"], acct["college"],
                       acct["course"], acct["semester"], acct["year_of_passing"], domain_to_save,
-                      joining_date, batch_label, saved_screenshot, utr_val, "Pending Verification", now_str(), now_str()))
+                      joining_date, batch_label, saved_screenshot, utr_val, utr_val, "Pending Verification", now_str(), now_str()))
 
             old_status = app_row["status"]
             # SEC-007: Do not advance to STATUS_ENROLLED until payment is verified by admin.
@@ -19412,7 +19410,7 @@ def intern_save_wizard_step():
 
             elif step_key in ("payment_screenshot", "enrollment_confirmation"):
                 flow_state = get_intern_flow_state(conn, email)
-                if not flow_state["can_upload_payment"]:
+                if not app_row or app_row["status"] not in (STATUS_SELECTED, STATUS_ENROLLMENT_PENDING) or not flow_state["can_upload_payment"]:
                     return jsonify({
                         "status": "error",
                         "message": "Deposit payment upload is only available after your application has been selected by admissions mentors."
@@ -19438,6 +19436,15 @@ def intern_save_wizard_step():
                     raw_jd = (enr["joining_date"] if enr and enr["joining_date"] else None) or (mondays[2] if len(mondays) > 2 else mondays[0])
                 batch_label = make_batch_label(raw_jd)
                 utr_val = clean_text(request.form.get("utr_number") or request.form.get("utr") or "")
+                if utr_val and not re.fullmatch(r"[0-9]{12}", utr_val):
+                    return jsonify({"status": "error", "message": "UTR must contain exactly 12 digits."}), 400
+                lock_receipt_intake(conn, email, utr_val)
+                enr = conn.execute("SELECT * FROM enrollments WHERE LOWER(email)=? ORDER BY id DESC LIMIT 1",
+                                   (email,)).fetchone()
+                if _payment_is_verified(enr):
+                    return jsonify({"status": "error", "message": "This enrollment is already verified."}), 409
+                if _manual_receipt_in_use(conn, email, utr_val):
+                    return jsonify({"status": "error", "message": "This transaction reference is already recorded."}), 409
 
                 filename = f"{uuid.uuid4().hex}.{sniffed}"
                 file.save(os.path.join(app.config["UPLOAD_FOLDER"], filename))
@@ -19448,21 +19455,22 @@ def intern_save_wizard_step():
                 if enr:
                     conn.execute("""
                         UPDATE enrollments
-                        SET joining_date=?, batch_label=?, payment_screenshot=?, utr=COALESCE(NULLIF(?, ''), utr),
+                        SET joining_date=?, batch_label=?, payment_screenshot=?, utr=?, utr_number=?,
+                            product='free_deposit', amount=499, amount_paid=0, deposit_paid=0, balance_paid=0,
                             payment_status='Pending Verification', updated_at=?
                         WHERE id=?
-                    """, (raw_jd, batch_label, filename, utr_val, now_str(), enr["id"]))
+                    """, (raw_jd, batch_label, filename, utr_val, utr_val, now_str(), enr["id"]))
                 else:
                     app_id = app_row["id"] if app_row else None
                     conn.execute("""
                         INSERT INTO enrollments
                         (application_id, timestamp, name, email, phone, city, college, course, semester,
                          year_of_passing, domain, joining_date, batch_label, payment_screenshot, utr,
-                         payment_status, created_at, updated_at)
-                        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                         utr_number, product, amount, payment_status, created_at, updated_at)
+                        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'free_deposit',499,?,?,?)
                     """, (app_id, now_str(), acct["name"], email, acct["phone"], acct["city"], acct["college"],
                           acct["course"], acct["semester"], acct["year_of_passing"], domain,
-                          raw_jd, batch_label, filename, utr_val, "Pending Verification", now_str(), now_str()))
+                          raw_jd, batch_label, filename, utr_val, utr_val, "Pending Verification", now_str(), now_str()))
 
                 if app_row and app_row["status"] in (STATUS_UNDER_REVIEW, STATUS_SELECTED, STATUS_ENROLLMENT_PENDING):
                     conn.execute("UPDATE applications SET status=?, updated_at=? WHERE id=?",
@@ -19620,31 +19628,29 @@ def paid_enroll():
                 }.get(reason, "Not eligible for the paid program.")
                 return jsonify({"status": "error", "message": msg, "code": reason}), 400
 
-            # Duplicate UTR check across other candidate accounts
-            dup_utr = conn.execute(
-                "SELECT email FROM enrollments WHERE utr=? AND LOWER(email) != LOWER(?) LIMIT 1",
-                (utr, email)
-            ).fetchone()
-            if dup_utr:
-                return jsonify({"status": "error", "message": "This 12-digit UTR has already been submitted by another candidate. Please check and enter your correct UTR."}), 400
+            # A previously credited receipt cannot fund another cohort or replace a deposit.
+            lock_receipt_intake(conn, email, utr)
+            if _manual_receipt_in_use(conn, email, utr):
+                return jsonify({"status": "error", "message": "This transaction reference is already recorded."}), 409
+
+            existing = conn.execute("SELECT * FROM enrollments WHERE LOWER(email)=? ORDER BY id DESC LIMIT 1", (email,)).fetchone()
+            if _payment_is_verified(existing) and not compute_tenure_expiration(conn, acct["id"], email, strict=True)[0]:
+                return jsonify({"status": "error", "message": "Your deposit is verified. Submit only the remaining balance."}), 409
 
             # Save the screenshot
             file.save(os.path.join(app.config["UPLOAD_FOLDER"], filename))
             batch_label = make_batch_label(joining_date)
 
-            is_expired_cohort, _ = compute_tenure_expiration(conn, acct["id"], email)
-            existing = conn.execute("SELECT * FROM enrollments WHERE LOWER(email)=LOWER(?) ORDER BY id DESC LIMIT 1", (email,)).fetchone()
-            if existing and not is_expired_cohort:
+            if existing and not _payment_is_verified(existing):
                 conn.execute("""
                     UPDATE enrollments SET application_id=?,timestamp=?,name=?,phone=?,city=?,college=?,course=?,
                     semester=?,year_of_passing=?,domain=?,joining_date=?,batch_label=?,payment_screenshot=?,
-                    payment_status='Pending Verification',admin_note=?,utr=?,utr_number=?,product=?,amount=?,amount_paid=?,
-                    deposit_paid=1,balance_paid=?,updated_at=? WHERE id=?
+                    payment_status='Pending Verification',admin_note=?,utr=?,utr_number=?,product=?,amount=?,amount_paid=0,
+                    deposit_paid=0,balance_paid=0,updated_at=? WHERE id=?
                 """, (app_row["id"], now_str(), acct["name"], acct["phone"], acct["city"], acct["college"],
                       acct["course"], acct["semester"], acct["year_of_passing"], app_row["domain"],
                       joining_date, batch_label, filename, f"UTR: {utr}", utr, utr, enrolled_product,
-                      enrolled_amount, enrolled_amount, 1 if enrolled_amount >= int(PAID_PROGRAM_AMOUNT) else 0,
-                      now_str(), existing["id"]))
+                      enrolled_amount, now_str(), existing["id"]))
             else:
                 conn.execute("""
                     INSERT INTO enrollments
@@ -19655,11 +19661,11 @@ def paid_enroll():
                 """, (app_row["id"], acct["id"], now_str(), acct["name"], email, acct["phone"], acct["city"], acct["college"],
                       acct["course"], acct["semester"], acct["year_of_passing"], app_row["domain"],
                       joining_date, batch_label, filename, "Pending Verification",
-                      f"UTR: {utr}", utr, utr, enrolled_product, enrolled_amount, enrolled_amount,
-                      1, 1 if enrolled_amount >= int(PAID_PROGRAM_AMOUNT) else 0, now_str(), now_str()))
+                      f"UTR: {utr}", utr, utr, enrolled_product, enrolled_amount, 0,
+                      0, 0, now_str(), now_str()))
 
             conn.execute("UPDATE applications SET status=?,updated_at=? WHERE id=?",
-                         (STATUS_PAID_ENROLLED, now_str(), app_row["id"]))
+                         (STATUS_ENROLLMENT_PENDING, now_str(), app_row["id"]))
             conn.commit()
 
         try:
@@ -21334,7 +21340,7 @@ def admin_enrollment_review():
                 return jsonify({"status": "error", "message": "Enrollment not found."}), 404
             ops = enr["payment_status"]
             is_paid = (enr["product"] or "free_deposit") == "paid_program"
-            reject_status = STATUS_PAID_ENROLLED if is_paid else STATUS_ENROLLMENT_PENDING
+            reject_status = STATUS_ENROLLMENT_PENDING
             conn.execute("UPDATE enrollments SET payment_status=?,admin_note=?,updated_at=? WHERE id=?",
                          (nps, note, now_str(), eid))
             conn.execute("UPDATE applications SET status=?,updated_at=? WHERE LOWER(email)=LOWER(?) AND domain=?",
@@ -21416,7 +21422,7 @@ def admin_enrollment_bulk_review():
                     if not enr: continue
                     ops = enr["payment_status"]
                     is_paid = (enr["product"] or "free_deposit") == "paid_program"
-                    reject_status = STATUS_PAID_ENROLLED if is_paid else STATUS_ENROLLMENT_PENDING
+                    reject_status = STATUS_ENROLLMENT_PENDING
                     conn.execute("UPDATE enrollments SET payment_status=?,admin_note=?,updated_at=? WHERE id=?",
                                  (nps, note, now_str(), eid))
                     conn.execute("UPDATE applications SET status=?,updated_at=? WHERE LOWER(email)=LOWER(?) AND domain=?",
@@ -21591,7 +21597,6 @@ def admin_update_enrollment_status():
             if ops == nps:
                 return jsonify({"status": "success", "message": f"Payment status is already {nps}."})
             is_paid = (enr["product"] or "free_deposit") == "paid_program"
-            reject_status = STATUS_PAID_ENROLLED if is_paid else STATUS_ENROLLMENT_PENDING
             # DATA-001: atomic state machine transition via enrollment state machine
             try:
                 transition_enrollment(
@@ -21800,9 +21805,8 @@ def admin_enrollment_edit():
                     if enr_updated:
                         send_enrollment_acceptance_dossier_email(row_to_dict(enr_updated), conn=conn)
                 elif payment_status == "Rejected":
-                    reject_status = STATUS_PAID_ENROLLED if product == "paid_program" else STATUS_ENROLLMENT_PENDING
                     conn.execute("UPDATE applications SET status=?, updated_at=? WHERE email=? AND domain=?",
-                                 (reject_status, now_str(), email, domain))
+                                 (STATUS_ENROLLMENT_PENDING, now_str(), email, domain))
 
             conn.commit()
 
@@ -24049,6 +24053,8 @@ def _security_headers(resp):
     # Anti-back-button leakage: ensure sensitive authenticated paths are never cached by the browser
     if any(request.path.startswith(p) for p in ("/portal", "/admin", "/staff", "/company", "/mentor", "/intern")):
         resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        if request.path.startswith("/admin/screenshot/"):
+            resp.cache_control.private = True
         resp.headers["Pragma"] = "no-cache"
 
     # Phase 19: Long-lived caching for static assets (CSS, JS, fonts, images)

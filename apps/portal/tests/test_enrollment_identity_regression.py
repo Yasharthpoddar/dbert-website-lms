@@ -77,25 +77,33 @@ class TestAutoEnrollIdentity:
         assert count == 0
 
 
+@pytest.fixture
+def intern_session(app_client):
+    from app import create_session
+    from tests.conftest import seed_intern
+
+    _, database = app_client
+    email = "resilience@example.test"
+    seed_intern(database, email=email)
+    return {"X-Session-Token": create_session(email, "intern")}
+
+
 class TestInternMeResilience:
 
     def test_intern_me_returns_200_even_when_auto_enroll_fails(self, client, intern_session):
         """Critical regression: FK violation in auto_enroll must NOT make /intern/me return 500."""
         with patch("app.auto_enroll_intern_in_domain_courses", side_effect=Exception("ForeignKeyViolation")):
             resp = client.get("/intern/me", headers=intern_session)
-        # Must NOT be 500 — profile must still load
-        assert resp.status_code != 500
+        assert resp.status_code == 200
         data = resp.get_json()
-        if data:
-            # If it returned json, it must be success or 401 (not error from enrollment)
-            assert data.get("status") in ("success", "error")
-            # If success, warning field must be present
-            if data.get("status") == "success":
-                assert "course_enrollment_warning" in data
+        assert data["intern"]["email"] == "resilience@example.test"
+        assert data["status"] == "degraded"
+        assert data["course_enrollment_warning"]["code"] == "COURSE_AUTO_ENROLLMENT_FAILED"
 
     def test_intern_me_includes_course_enrollment_warning_field(self, client, intern_session):
         """Response always includes course_enrollment_warning key."""
         resp = client.get("/intern/me", headers=intern_session)
-        if resp.status_code == 200:
-            data = resp.get_json()
-            assert "course_enrollment_warning" in data
+        assert resp.status_code == 200
+        data = resp.get_json()
+        assert data["intern"]["email"] == "resilience@example.test"
+        assert data["course_enrollment_warning"] is None
