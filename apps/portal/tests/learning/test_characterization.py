@@ -16,7 +16,7 @@ def enrolled_intern_client(app_client):
     intern_id = seed_intern(db_path, email=intern_email, password="Password123", status="Accepted")
     
     with client.application.app_context():
-        from app import get_db
+        from app import get_db, _encrypt_gemini_key
         with get_db() as conn:
             # Check or create course and subtopic
             course = conn.execute("SELECT id FROM courses LIMIT 1").fetchone()
@@ -50,6 +50,10 @@ def enrolled_intern_client(app_client):
                     )
                 
             # Enroll the intern
+            conn.execute(
+                "INSERT INTO user_api_keys (intern_id, encrypted_key, validated_at) VALUES (?, ?, datetime('now'))",
+                (intern_id, _encrypt_gemini_key("TEST_guided_learning_offline")),
+            )
             conn.execute(
                 "INSERT OR REPLACE INTO course_enrollments (intern_id, course_id, email, current_day) VALUES (?, ?, ?, 1)",
                 (intern_id, course_id, intern_email)

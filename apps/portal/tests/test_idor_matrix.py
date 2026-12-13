@@ -164,6 +164,11 @@ class TestInternHorizontalIsolation:
         # Create a task, version, and a submission for Bob
         os.environ["DB_FILE"] = db_path
         with get_db() as conn:
+            conn.execute(
+                "INSERT INTO enrollments (application_id, name, email, phone, domain, joining_date, payment_status, timestamp) "
+                "SELECT id, name, email, phone, domain, date('now'), 'Verified', datetime('now') "
+                "FROM applications WHERE email IN ('alice_task@test.com', 'bob_task@test.com')"
+            )
             cur = conn.execute("""
                 INSERT INTO tasks (title, description, is_active)
                 VALUES ('Build Neural Net', 'Task Details', 1)
@@ -187,7 +192,16 @@ class TestInternHorizontalIsolation:
         data = resp.get_json()
 
         # Alice's view of 'my_submission' must be None
-        assert data.get("my_submission") is None
+        assert data["task"]["id"] == task_id
+        assert data["my_submission"] is None
+        assert b"Bob solution code" not in resp.data
+
+        # The submission must still be visible to its actual owner.
+        logout(client)
+        login_as_intern(client, db_path, email="bob_task@test.com", password="PassB123!")
+        owner_resp = client.get(f"/tasks/{task_id}")
+        assert owner_resp.status_code == 200
+        assert owner_resp.get_json()["my_submission"]["submission_content"] == "Bob solution code"
 
 
 class TestCompanyHorizontalIsolation:

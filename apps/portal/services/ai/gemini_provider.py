@@ -68,6 +68,7 @@ class GeminiProvider:
         }
         
         last_err = None
+        retired_count = 0
         for model in chain:
             start_ts = time.time()
             try:
@@ -91,6 +92,9 @@ class GeminiProvider:
             except GeminiModelRetiredError as e:
                 # Model not found or retired - try next model in fallback chain
                 track_generation(model, (time.time() - start_ts) * 1000, 0, 0, "failed")
+                retired_count += 1
+                if retired_count == len(chain):
+                    raise
                 last_err = str(e)
                 continue
             except GeminiAuthError as e:

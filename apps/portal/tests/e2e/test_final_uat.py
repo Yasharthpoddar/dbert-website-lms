@@ -322,9 +322,14 @@ class TestFinalUAT:
         client, db_path = app_client
         email = "uat_candidate_08@dbert.test"
         intern_id = seed_intern(db_path, email=email, password="Pass123456!", name="Task Candidate", status=STATUS_ACCEPTED)
-        login_as_intern(client, db_path, email=email, password="Pass123456!")
 
         with get_db() as conn:
+            conn.execute(
+                "INSERT INTO enrollments (application_id, name, email, phone, domain, joining_date, payment_status, timestamp) "
+                "SELECT id, name, email, phone, domain, date('now'), 'Verified', datetime('now') "
+                "FROM applications WHERE email=?",
+                (email,)
+            )
             # Seed active task
             cur = conn.execute(
                 "INSERT INTO tasks (title, description, coin_reward, is_active) VALUES ('UAT Capstone Agent', 'Production RAG pipeline', 100, 1)"
@@ -337,8 +342,10 @@ class TestFinalUAT:
             conn.commit()
 
         # View task
+        login_as_intern(client, db_path, email=email, password="Pass123456!")
         v_resp = client.get(f"/tasks/{task_id}")
         assert v_resp.status_code == 200
+        assert v_resp.get_json()["task"]["id"] == task_id
 
         # Submit task
         sub_resp = client.post(f"/tasks/{task_id}/submit", json={

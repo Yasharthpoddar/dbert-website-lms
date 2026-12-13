@@ -3,6 +3,9 @@ from unittest.mock import patch, MagicMock
 from services.ai.gemini_provider import GeminiProvider
 from services.ai.exceptions import GeminiAuthError, GeminiModelRetiredError, GeminiRateLimitError, GeminiTimeoutError
 
+# Supply a discovered list so these HTTP generation tests never query the live registry.
+MODELS = ["gemini-2.5-flash", "gemini-2.5-pro"]
+
 @patch('services.ai.gemini_provider.requests.post')
 def test_gemini_provider_valid_key(mock_post):
     mock_resp = MagicMock()
@@ -13,7 +16,7 @@ def test_gemini_provider_valid_key(mock_post):
     }
     mock_post.return_value = mock_resp
     
-    provider = GeminiProvider("fake_key")
+    provider = GeminiProvider("fake_key", MODELS)
     resp = provider.generate_content("Hi")
     
     assert resp.text == "Hello world"
@@ -26,7 +29,7 @@ def test_gemini_provider_invalid_key(mock_post):
     mock_resp.status_code = 401
     mock_post.return_value = mock_resp
     
-    provider = GeminiProvider("fake_key")
+    provider = GeminiProvider("fake_key", MODELS)
     with pytest.raises(GeminiAuthError):
         provider.generate_content("Hi")
 
@@ -36,9 +39,28 @@ def test_gemini_provider_model_404(mock_post):
     mock_resp.status_code = 404
     mock_post.return_value = mock_resp
     
-    provider = GeminiProvider("fake_key")
+    provider = GeminiProvider("fake_key", MODELS)
     with pytest.raises(GeminiModelRetiredError):
         provider.generate_content("Hi")
+    assert mock_post.call_count == len(MODELS)
+
+
+@patch('services.ai.gemini_provider.requests.post')
+def test_retired_model_falls_back_to_available_model(mock_post):
+    success = MagicMock(status_code=200)
+    success.json.return_value = {"candidates": [{"content": {"parts": [{"text": "Recovered"}]}}]}
+    mock_post.side_effect = [MagicMock(status_code=404), success]
+    result = GeminiProvider("fake_key", MODELS).generate_content("Hi")
+    assert result.text == "Recovered"
+    assert result.model_used == MODELS[1]
+
+
+@patch('services.ai.gemini_provider.requests.post')
+def test_rate_limit_and_retired_model_do_not_imply_all_retired(mock_post):
+    mock_post.side_effect = [MagicMock(status_code=429), MagicMock(status_code=404)]
+    result = GeminiProvider("fake_key", MODELS).generate_content("Hi")
+    assert result.text is None
+    assert "All models failed" in result.error
 
 @patch('services.ai.gemini_provider.requests.post')
 def test_gemini_provider_fallback_on_429(mock_post):
@@ -52,7 +74,7 @@ def test_gemini_provider_fallback_on_429(mock_post):
     
     mock_post.side_effect = [mock_429, mock_200]
     
-    provider = GeminiProvider("fake_key")
+    provider = GeminiProvider("fake_key", MODELS)
     resp = provider.generate_content("Hi")
     assert resp.text == "Success on fallback"
 
@@ -61,7 +83,7 @@ def test_gemini_provider_timeout(mock_post):
     import requests
     mock_post.side_effect = requests.Timeout("Connection timed out")
     
-    provider = GeminiProvider("fake_key")
+    provider = GeminiProvider("fake_key", MODELS)
     resp = provider.generate_content("Hi")
     assert resp.text is None
     assert "Timeout reaching" in resp.error
@@ -73,7 +95,7 @@ def test_gemini_provider_empty_response(mock_post):
     mock_resp.json.return_value = {} # Empty JSON
     mock_post.return_value = mock_resp
     
-    provider = GeminiProvider("fake_key")
+    provider = GeminiProvider("fake_key", MODELS)
     resp = provider.generate_content("Hi")
     
     assert resp.text == ""

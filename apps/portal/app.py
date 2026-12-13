@@ -8270,6 +8270,7 @@ def course_learn_page(course_id):
         course=dict(course),
         enrollment=dict(enrollment),
         chapters=chapters_data,
+        chat_prompt_query=request.args.get("chat_prompt_query", ""),
         has_gemini_key=has_gemini_key,
         available_models=available_models,
         fallback_used=fallback_used,
@@ -12810,8 +12811,7 @@ def portal_view_certificate(cert_id):
     """View certificate verification page with public PII sanitization."""
     with get_db() as conn:
         cert_row = conn.execute("""
-            SELECT c.*, COALESCE(a.name, ap.name, 'Intern') AS name,
-                   COALESCE(a.domain, ap.domain, 'Engineering') AS domain
+            SELECT c.*, COALESCE(NULLIF(TRIM(a.name), ''), NULLIF(TRIM(ap.name), '')) AS recipient_name
             FROM intern_certificates c
             LEFT JOIN intern_accounts a ON (a.id = c.intern_id OR (c.email IS NOT NULL AND LOWER(a.email) = LOWER(c.email)))
             LEFT JOIN applications ap ON (c.email IS NOT NULL AND LOWER(ap.email) = LOWER(c.email))

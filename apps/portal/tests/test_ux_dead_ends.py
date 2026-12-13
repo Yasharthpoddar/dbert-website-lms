@@ -186,4 +186,6 @@ class TestNavigationAndNoDeadEnds:
         html = resp.data.decode("utf-8")
         assert "Could not verify" in html
         assert "Please check the ID or QR code" in html
-        assert "https://wa.me/917060372107" in html
+        assert 'href="https://wa.me/918192911360"' in html
+        assert "Contact DBERT" in html
+        assert "https://wa.me/917060372107" not in html

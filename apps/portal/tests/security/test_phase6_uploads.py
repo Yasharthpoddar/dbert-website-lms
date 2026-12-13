@@ -33,9 +33,13 @@ def test_task_submit_rejects_spoofed_file(app_client):
     intern_id = seed_intern(db_path, "test_upload@test.com", "Pass123", "Intern")
     
     with get_db() as conn:
-        conn.execute("INSERT INTO tasks (title, description, is_active) VALUES ('T1', 'Desc', 1)")
+        conn.execute(
+            "INSERT INTO enrollments (application_id, name, email, phone, domain, joining_date, payment_status, timestamp) "
+            "SELECT id, name, email, phone, domain, date('now'), 'Verified', datetime('now') "
+            "FROM applications WHERE email='test_upload@test.com'"
+        )
+        task_id = conn.execute("INSERT INTO tasks (title, description, is_active) VALUES ('T1', 'Desc', 1)").lastrowid
         conn.commit()
-        task_id = conn.execute("SELECT id FROM tasks").fetchone()["id"]
         
     login_as_intern(client, db_path, "test_upload@test.com", "Pass123")
     
@@ -56,3 +60,7 @@ def test_task_submit_rejects_spoofed_file(app_client):
     
     assert resp.status_code == 400
     assert b"File must be a real PNG, JPEG, or PDF" in resp.data
+    with get_db() as conn:
+        assert conn.execute(
+            "SELECT COUNT(*) FROM task_submissions WHERE task_id=? AND intern_id=?", (task_id, intern_id)
+        ).fetchone()[0] == 0
