@@ -164,9 +164,9 @@ def test_primary_google_workspace_smtp_success():
     service = EmailDeliveryService(
         smtp_host="smtp.gmail.com",
         smtp_port=465,
-        smtp_user="abhinav.sharma@dbert.in",
-        smtp_pass="rsupmvvvvwrsuxuh",
-        from_email="abhinav.sharma@dbert.in"
+        smtp_user="sender@campus.local",
+        smtp_pass="synthetic-test-password",
+        from_email="sender@campus.local"
     )
     # Bypass pacing sleep during unit test
     service.pacer.wait_and_record = MagicMock(return_value=0.0)
@@ -175,7 +175,7 @@ def test_primary_google_workspace_smtp_success():
     with patch("smtplib.SMTP_SSL", return_value=mock_smtp_instance) as mock_ssl:
         mock_smtp_instance.__enter__.return_value = mock_smtp_instance
         res = service.send_email(
-            to="ain.sharma.abhinav@gmail.com",
+            to="recipient@campus.local",
             subject="Primary SMTP Delivery",
             html_content="<p>Delivered via Primary</p>",
             dry_run=False
@@ -184,7 +184,7 @@ def test_primary_google_workspace_smtp_success():
         assert res.provider == "google_workspace_smtp"
         assert res.error is None
         mock_ssl.assert_called_once()
-        mock_smtp_instance.login.assert_called_with("abhinav.sharma@dbert.in", "rsupmvvvvwrsuxuh")
+        mock_smtp_instance.login.assert_called_with("sender@campus.local", "synthetic-test-password")
         mock_smtp_instance.sendmail.assert_called_once()
 
 
@@ -193,9 +193,9 @@ def test_secondary_cpanel_api_fallback_when_primary_fails():
     service = EmailDeliveryService(
         smtp_host="smtp.gmail.com",
         smtp_port=465,
-        smtp_user="abhinav.sharma@dbert.in",
-        smtp_pass="rsupmvvvvwrsuxuh",
-        cpanel_api_url="https://mailer.aivaratech.online/send"
+        smtp_user="sender@campus.local",
+        smtp_pass="synthetic-test-password",
+        cpanel_api_url="https://mail.example.test/send"
     )
     service.pacer.wait_and_record = MagicMock(return_value=0.0)
 
@@ -206,7 +206,7 @@ def test_secondary_cpanel_api_fallback_when_primary_fails():
         mock_post.return_value.text = '{"status":"success"}'
 
         res = service.send_email(
-            to="ajnatechrpa@gmail.com",
+            to="recipient@campus.local",
             subject="Fallback Delivery",
             html_content="<p>Testing fallback</p>",
             dry_run=False
@@ -216,21 +216,27 @@ def test_secondary_cpanel_api_fallback_when_primary_fails():
         assert "primary_error" in res.diagnostics
         assert "Bad credentials" in res.diagnostics["primary_error"]
         assert mock_post.called
+        assert mock_post.call_args.kwargs["verify"] is True
 
 
-def test_secondary_backup_smtp_fallback_rejects_suspended_domain():
+def test_secondary_backup_smtp_fallback_rejects_suspended_domain(monkeypatch):
     """Verify that secondary fallback refuses to connect to suspended domain dbert.info."""
+    monkeypatch.delenv("CPANEL_EMAIL_API_URL", raising=False)
+    assert EmailDeliveryService().cpanel_api_url == ""
+    monkeypatch.setenv("CPANEL_EMAIL_API_URL", "https://mail.example.test/send")
+    assert EmailDeliveryService().cpanel_api_url == "https://mail.example.test/send"
     service = EmailDeliveryService(
         smtp_host="smtp.gmail.com",
         smtp_port=465,
-        cpanel_api_url="",  # No API configured
+        cpanel_api_url="",  # Explicitly disabled, regardless of host configuration
         backup_host="dbert.info"  # Suspended domain
     )
     service.pacer.wait_and_record = MagicMock(return_value=0.0)
 
-    with patch("smtplib.SMTP_SSL", side_effect=smtplib.SMTPConnectError(421, b"Connection refused")):
+    with patch("smtplib.SMTP_SSL", side_effect=smtplib.SMTPConnectError(421, b"Connection refused")), \
+         patch("requests.post") as http:
         res = service.send_email(
-            to="ain.sharma.abhinav@gmail.com",
+            to="recipient@campus.local",
             subject="Suspended Backup Check",
             html_content="<p>Check</p>",
             dry_run=False
@@ -238,6 +244,7 @@ def test_secondary_backup_smtp_fallback_rejects_suspended_domain():
         assert res.success is False
         assert res.provider == "failed"
         assert "No valid fallback" in res.error or "Primary failed" in res.error
+        http.assert_not_called()
 
 
 def test_all_providers_fail_diagnostics():
@@ -245,14 +252,14 @@ def test_all_providers_fail_diagnostics():
     service = EmailDeliveryService(
         smtp_host="smtp.gmail.com",
         smtp_port=465,
-        cpanel_api_url="https://mailer.aivaratech.online/send"
+        cpanel_api_url="https://mail.example.test/send"
     )
     service.pacer.wait_and_record = MagicMock(return_value=0.0)
 
     with patch("smtplib.SMTP_SSL", side_effect=smtplib.SMTPServerDisconnected("Server disconnected")), \
          patch("requests.post", side_effect=Exception("Connection timed out")):
         res = service.send_email(
-            to="ain.sharma.abhinav@gmail.com",
+            to="recipient@campus.local",
             subject="Complete Failure Test",
             html_content="<p>Test</p>",
             dry_run=False

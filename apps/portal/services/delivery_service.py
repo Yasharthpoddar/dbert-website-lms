@@ -381,7 +381,9 @@ class EmailDeliveryService:
         self.from_name = from_name or os.environ.get("FROM_NAME", DEFAULT_FROM_NAME)
         self.reply_to = reply_to or os.environ.get("REPLY_TO_EMAIL", DEFAULT_REPLY_TO)
         
-        self.cpanel_api_url = cpanel_api_url or os.environ.get("CPANEL_EMAIL_API_URL", "https://mailer.aivaratech.online/send")
+        # A caller may explicitly disable the HTTP fallback even when the host enables it.
+        self.cpanel_api_url = (os.environ.get("CPANEL_EMAIL_API_URL", "")
+                               if cpanel_api_url is None else cpanel_api_url).strip()
         self.cpanel_api_key = cpanel_api_key or os.environ.get("CPANEL_EMAIL_API_KEY", "")
         
         self.backup_host = backup_host or os.environ.get("SMTP_BACKUP_HOST", "")
@@ -503,7 +505,7 @@ class EmailDeliveryService:
                 "from_email": self.from_email,
             },
             timeout=10,
-            verify=False,
+            verify=True,
         )
         if resp.status_code < 200 or resp.status_code >= 300:
             raise RuntimeError(f"Fallback cPanel API returned HTTP {resp.status_code}: {resp.text[:200]}")
