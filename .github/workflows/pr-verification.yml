@@ -30,16 +30,23 @@ jobs:
           cache-dependency-path: apps/website/package-lock.json
       - name: Install test dependencies
         run: |
-          python -m pip install -r apps/portal/requirements-dev.txt
+          python -m pip install --only-binary=:all: -r apps/portal/requirements-dev.txt -c apps/portal/requirements-ci-linux.txt
           python -m playwright install --with-deps chromium
           npm ci --prefix apps/website
+      - name: Isolate the test database and disable outbound delivery
+        run: |
+          echo "DB_FILE=$RUNNER_TEMP/portal-pr.sqlite" >> "$GITHUB_ENV"
+          echo "DATABASE_URL=" >> "$GITHUB_ENV"
+          echo "EMAILS_ENABLED=false" >> "$GITHUB_ENV"
+          echo "PYTHONPATH=$GITHUB_WORKSPACE/.github/offline" >> "$GITHUB_ENV"
       - name: Verify portal, payments, SEO and browser workflows
         run: python -B scripts/verify_offline.py --browser
-      - name: Verify Flask unsubscribe, pricing, payment authorization and receipt handling
+      - name: Verify Flask mail, pricing, payment authorization and receipt handling
         working-directory: apps/portal
         run: >-
           python -m pytest -q
           tests/test_delivery_service.py::test_rfc8058_unsubscribe_route_get_and_post
+          tests/test_mailer_architecture.py
           tests/test_program_pricing_and_syllabi.py
           tests/test_payment_razorpay.py tests/test_manual_program_payment.py
       - name: Lint, type-check and build website

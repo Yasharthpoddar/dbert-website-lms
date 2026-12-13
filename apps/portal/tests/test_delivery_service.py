@@ -5,6 +5,7 @@ Strictly mock-based and dry-run safe: ZERO live network dispatch.
 """
 
 import os
+import ssl
 import time
 import smtplib
 import pytest
@@ -30,7 +31,7 @@ def test_dry_run_safety_zero_network_dispatch():
     service = EmailDeliveryService()
     with patch("smtplib.SMTP_SSL") as mock_ssl, patch("smtplib.SMTP") as mock_smtp, patch("requests.post") as mock_http:
         res = service.send_email(
-            to="ain.sharma.abhinav@gmail.com",
+            to="recipient@campus.local",
             subject="Dry Run Safety Test",
             html_content="<p>Test Content</p>",
             dry_run=True
@@ -49,14 +50,14 @@ def test_dry_run_safety_zero_network_dispatch():
 
 def test_rfc5322_and_rfc8058_headers():
     """Verify compliance with RFC 5322 (Message-ID, Date, From, Reply-To) and RFC 8058 (List-Unsubscribe)."""
-    to_email = "ajnatechrpa@gmail.com"
+    to_email = "recipient@campus.local"
     msg = build_mime_message(
         to_email=to_email,
         subject="Header Verification Test",
         html_content="<p>Body</p>",
         text_content="Body",
         from_name="DBERT Support",
-        from_email="abhinav.sharma@dbert.in",
+        from_email="sender@campus.local",
         reply_to="support@dbert.in",
         secret_key="test_secret_key"
     )
@@ -65,10 +66,10 @@ def test_rfc5322_and_rfc8058_headers():
     msg_id = msg.get("Message-ID")
     assert msg_id is not None
     assert msg_id.startswith("<")
-    assert msg_id.endswith("@dbert.in>")
+    assert msg_id.endswith("@campus.local>")
     
     # From and Reply-To
-    assert msg.get("From") == "DBERT Support <abhinav.sharma@dbert.in>"
+    assert msg.get("From") == "DBERT Support <sender@campus.local>"
     assert msg.get("Reply-To") == "support@dbert.in"
     assert msg.get("To") == to_email
     assert msg.get("Date") is not None
@@ -85,11 +86,11 @@ def test_rfc5322_and_rfc8058_headers():
 def test_content_hygiene_and_domain_sanitization():
     """Verify that transactional emails omit tracking pixels, omit UTM queries, and purge dbert.info."""
     msg = build_mime_message(
-        to_email="test.user@dbert.in",
+        to_email="recipient@campus.local",
         subject="Content Hygiene Test",
         html_content="<p>Welcome to <a href='https://lms.dbert.in/portal'>DBERT Portal</a></p>",
         from_name="DBERT Support",
-        from_email="abhinav.sharma@dbert.in"
+        from_email="sender@campus.local"
     )
     
     html_text = ""
@@ -121,7 +122,7 @@ def test_content_hygiene_and_domain_sanitization():
 def test_multipart_alternative_mime_structure():
     """Verify message contains both text/plain and text/html parts, with text part first."""
     msg = build_mime_message(
-        to_email="candidate@dbert.in",
+        to_email="recipient@campus.local",
         subject="Multipart Structure Test",
         html_content="<h1>Header</h1><p>Paragraph with <a href='https://lms.dbert.in'>Link</a></p>"
     )
@@ -159,7 +160,22 @@ def test_dummy_email_domain_interception():
         assert not mock_post.called
 
 
-def test_primary_google_workspace_smtp_success():
+@pytest.fixture
+def mocked_delivery(monkeypatch):
+    """Enable dispatch only inside tests with synthetic configuration and stub transports."""
+    for key in ("SMTP_ACCOUNTS_JSON", "SMTP_BACKUP_HOST", "SMTP_BACKUP_PASS",
+                "SMTP_PASS", "CPANEL_EMAIL_API_URL", "CPANEL_EMAIL_API_KEY"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("SMTP_USER", "sender@campus.local")
+    monkeypatch.setenv("EMAILS_ENABLED", "true")
+    with patch("smtplib.SMTP") as plain, patch("smtplib.SMTP_SSL") as secure, patch("requests.post") as http:
+        yield
+        plain.assert_not_called()
+        secure.assert_not_called()
+        http.assert_not_called()
+
+
+def test_primary_google_workspace_smtp_success(mocked_delivery):
     """Verify primary Google Workspace SMTP path with SSL on port 465."""
     service = EmailDeliveryService(
         smtp_host="smtp.gmail.com",
@@ -188,7 +204,7 @@ def test_primary_google_workspace_smtp_success():
         mock_smtp_instance.sendmail.assert_called_once()
 
 
-def test_secondary_cpanel_api_fallback_when_primary_fails():
+def test_secondary_cpanel_api_fallback_when_primary_fails(mocked_delivery):
     """Verify graceful fallback to secondary transactional API when primary SMTP fails."""
     service = EmailDeliveryService(
         smtp_host="smtp.gmail.com",
@@ -217,9 +233,10 @@ def test_secondary_cpanel_api_fallback_when_primary_fails():
         assert "Bad credentials" in res.diagnostics["primary_error"]
         assert mock_post.called
         assert mock_post.call_args.kwargs["verify"] is True
+        assert mock_post.call_args.kwargs["allow_redirects"] is False
 
 
-def test_secondary_backup_smtp_fallback_rejects_suspended_domain(monkeypatch):
+def test_secondary_backup_smtp_fallback_rejects_suspended_domain(monkeypatch, mocked_delivery):
     """Verify that secondary fallback refuses to connect to suspended domain dbert.info."""
     monkeypatch.delenv("CPANEL_EMAIL_API_URL", raising=False)
     assert EmailDeliveryService().cpanel_api_url == ""
@@ -247,7 +264,7 @@ def test_secondary_backup_smtp_fallback_rejects_suspended_domain(monkeypatch):
         http.assert_not_called()
 
 
-def test_all_providers_fail_diagnostics():
+def test_all_providers_fail_diagnostics(mocked_delivery):
     """Verify that failure across all providers produces rich diagnostics without unhandled exceptions."""
     service = EmailDeliveryService(
         smtp_host="smtp.gmail.com",
@@ -271,10 +288,30 @@ def test_all_providers_fail_diagnostics():
         assert "fallback_errors" in res.diagnostics
 
 
+def test_secondary_mailer_rejects_plaintext_transport():
+    service = EmailDeliveryService(cpanel_api_url="http://mail.example.test/send")
+    with patch("requests.post") as send:
+        with pytest.raises(RuntimeError, match="HTTPS"):
+            service._dispatch_secondary_api(None, "recipient@campus.local")
+        send.assert_not_called()
+
+
+def test_smtp_certificate_failure_never_falls_back_to_plaintext():
+    service = EmailDeliveryService()
+    with patch("smtplib.SMTP") as smtp:
+        connection = smtp.return_value.__enter__.return_value
+        connection.starttls.side_effect = ssl.SSLCertVerificationError("untrusted")
+        with pytest.raises(ssl.SSLCertVerificationError):
+            service._dispatch_smtp_starttls("mail.example.test", 587, "sender@campus.local",
+                                            "synthetic-test-password", "recipient@campus.local", "Test")
+        connection.login.assert_not_called()
+        connection.sendmail.assert_not_called()
+
+
 def test_email_pacer_timing_and_calculation():
     """Verify EmailPacer enforces minimum inter-message delays per recipient and globally."""
     pacer = EmailPacer(default_interval=0.1)
-    recipient = "pacer.test@dbert.in"
+    recipient = "recipient@campus.local"
     
     # First dispatch should require 0 delay
     d1 = pacer.calculate_delay(recipient)
@@ -295,7 +332,7 @@ def test_rfc8058_unsubscribe_route_get_and_post(app_client):
     """Verify /unsubscribe endpoint handles both GET and POST (HTTP 200 on POST for RFC 8058)."""
     from app import app
     client = app_client[0] if isinstance(app_client, tuple) else app_client
-    test_email = "unsubscribe.test@dbert.in"
+    test_email = "recipient@campus.local"
     token = generate_unsubscribe_token(test_email, secret_key=app.secret_key)
     
     # 1. RFC 8058 One-Click POST request
@@ -319,7 +356,7 @@ def test_module_level_send_email_interface():
     """Verify SCOPE.md module-level contract: send_email(to, subject, html_content, ...) -> DeliveryResult."""
     with patch("smtplib.SMTP_SSL") as mock_ssl:
         res = send_email(
-            to="test.user@dbert.in",
+            to="recipient@campus.local",
             subject="Module Interface Test",
             html_content="<p>Testing module function</p>",
             dry_run=True

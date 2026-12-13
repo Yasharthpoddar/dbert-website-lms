@@ -35,3 +35,27 @@ def test_dbert_mailer_http_dispatch(mock_post, monkeypatch):
     assert call_args[0][0] == "https://mail.example.test/send"
     assert call_args.kwargs["json"]["to"] == "test@example.com"
     assert call_args.kwargs["json"]["subject"] == "Test Subject"
+    assert call_args.kwargs["verify"] is True
+    assert call_args.kwargs["allow_redirects"] is False
+
+
+@patch("requests.post")
+def test_plaintext_mailer_is_rejected_before_dispatch(mock_post, monkeypatch):
+    from app import _cpanel_api_send
+    monkeypatch.setattr("app.CPANEL_EMAIL_API_URL", "http://mail.example.test/send")
+    with pytest.raises(RuntimeError, match="HTTPS"):
+        _cpanel_api_send(None, "recipient@campus.local")
+    mock_post.assert_not_called()
+
+
+@patch("smtplib.SMTP")
+def test_portal_smtp_requires_verified_tls(smtp):
+    import ssl
+    from app import _send_smtp_single
+    connection = smtp.return_value.__enter__.return_value
+    connection.starttls.side_effect = ssl.SSLCertVerificationError("untrusted")
+    with pytest.raises(ssl.SSLCertVerificationError):
+        _send_smtp_single("mail.example.test", 587, "sender@campus.local", "synthetic-test-password",
+                          "sender@campus.local", "recipient@campus.local", "Test")
+    connection.login.assert_not_called()
+    connection.sendmail.assert_not_called()

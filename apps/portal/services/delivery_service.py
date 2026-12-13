@@ -426,11 +426,8 @@ class EmailDeliveryService:
         envelope_from = user or self.from_email
         with smtplib.SMTP(host, port, timeout=timeout) as s:
             s.ehlo()
-            try:
-                s.starttls(context=context)
-                s.ehlo()
-            except Exception:
-                pass
+            s.starttls(context=context)
+            s.ehlo()
             if user and passwd:
                 s.login(user, passwd)
             s.sendmail(envelope_from, [to_email], raw_msg)
@@ -477,6 +474,8 @@ class EmailDeliveryService:
         """Secondary fallback transport: cPanel mailer HTTPS microservice."""
         if not self.cpanel_api_url:
             raise RuntimeError("CPANEL_EMAIL_API_URL not configured for secondary fallback")
+        if not self.cpanel_api_url.lower().startswith("https://"):
+            raise RuntimeError("CPANEL_EMAIL_API_URL requires HTTPS")
         import requests
         
         html_part = text_part = ""
@@ -506,6 +505,7 @@ class EmailDeliveryService:
             },
             timeout=10,
             verify=True,
+            allow_redirects=False,
         )
         if resp.status_code < 200 or resp.status_code >= 300:
             raise RuntimeError(f"Fallback cPanel API returned HTTP {resp.status_code}: {resp.text[:200]}")

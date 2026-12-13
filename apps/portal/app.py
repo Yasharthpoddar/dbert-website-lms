@@ -5667,11 +5667,8 @@ def _send_smtp_single(host, port, user, passwd, from_addr, to_addr, raw_msg):
     else:
         with smtplib.SMTP(host, port, timeout=15) as s:
             s.ehlo()
-            try:
-                s.starttls(context=ctx)
-                s.ehlo()
-            except Exception:
-                pass
+            s.starttls(context=ctx)
+            s.ehlo()
             if user and passwd:
                 s.login(user, passwd)
             s.sendmail(from_addr, [to_addr], raw_msg)
@@ -5744,6 +5741,8 @@ def _cpanel_api_send(msg, to_email):
     non-2xx/network failure so send_email_async's try/except logs email_sent=NO."""
     if not CPANEL_EMAIL_API_URL:
         raise RuntimeError("CPANEL_EMAIL_API_URL not configured")
+    if not CPANEL_EMAIL_API_URL.lower().startswith("https://"):
+        raise RuntimeError("CPANEL_EMAIL_API_URL requires HTTPS")
     html_part = text_part = None
     for part in msg.walk():
         if part.get_content_type() == "text/html":
@@ -5764,6 +5763,8 @@ def _cpanel_api_send(msg, to_email):
             "from_email": FROM_EMAIL,
         },
         timeout=10,
+        verify=True,
+        allow_redirects=False,
     )
     if r.status_code < 200 or r.status_code >= 300:
         raise RuntimeError(f"cpanel_api mailer http_{r.status_code}: {r.text[:200]}")
