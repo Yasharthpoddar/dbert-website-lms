@@ -60,7 +60,9 @@ Open `http://127.0.0.1:3000`. Public pages can build without a database. For fea
 
 ### Enrollment payment claims
 
-The website sends payment claims for the deposit and legacy balance flows to the Flask portal. Set the same randomly generated, server-only `INTERNAL_SYNC_SECRET` in both services. Set `INTERNAL_LMS_SYNC_URL` on the website to the portal's full `/api/internal/enrollment-sync` endpoint. The website's example points to the local portal on port 5000. For Vercel, use the HTTPS endpoint of the portal assigned to that deployment and set the secret in the same Vercel environment.
+The website submits manual UPI claims to the Flask portal for Launchpad (₹7,999), Accelerate (₹4,999), Fellowship (₹1,999), the Fellowship deposit (₹499), and its remaining balance (₹1,500). A claim receipt stays pending until an authorized administrator reconciles the payment. The balance requires a verified deposit. The signed Fellowship checkout on the LMS verifies the saved order and captured amount before granting enrollment.
+
+Set the same randomly generated, server-only `INTERNAL_SYNC_SECRET` in both services. Set `INTERNAL_LMS_SYNC_URL` on the website to the portal's full `/api/internal/enrollment-sync` endpoint. The website's example points to the local portal on port 5000. For Vercel, use the HTTPS endpoint of the portal assigned to that deployment and set the secret in the same Vercel environment.
 
 Roll out the portal endpoint and configure both services before switching the website payment forms. The website acknowledges submissions after the portal returns a saved claim receipt.
 
@@ -90,6 +92,10 @@ python -B scripts/verify_offline.py --browser
 ```
 
 The portal checks use synthetic data and SQLite, with a simulated PostgreSQL connection for startup checks. Verify live PostgreSQL, payment, and Gemini integrations in a configured staging environment.
+
+The [pull request workflow](.github/workflows/pr-verification.yml) runs the browser verifier, Flask unsubscribe, pricing and payment authorization tests, catalogue validation, linting, TypeScript checks, and a production build. It starts the standalone server for browser tests and an internal link crawl. To repeat the browser tests locally, set `WEB_BASE_URL` to the local server and run `python -m pytest -q apps/website/tests/test_public_website.py` from the repository root.
+
+For the full portal suite, use a disposable SQLite file in `DB_FILE`, unset `DATABASE_URL`, and run `python -B -m pytest -q` from `apps/portal`. The PostgreSQL identity check needs a separate disposable database. Create the `dbert_internship` schema there, set the session search path to `dbert_internship,public` before loading `docs/POSTGRES_SCHEMA.sql`, then set `DATABASE_URL` and `POSTGRES_SCHEMA=dbert_internship` for `python -B -m pytest -q tests/integration/test_postgres_identity.py`. Never run these tests against production data.
 
 ## Implementation reports
 

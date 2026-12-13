@@ -59,9 +59,9 @@ def main():
         ], WEBSITE)
         _run("website SEO metadata", [node, "scripts/check-seo.mjs"], WEBSITE)
         if options.browser:
-            _run("résumé checker, course quiz, and study classroom browser tests", [
+            _run("résumé, quiz, study classroom, and Fellowship checkout browser tests", [
                 *pytest, "tests/e2e/test_resume_checker.py", "tests/e2e/test_course_quiz_offline.py",
-                "tests/e2e/test_study_classroom.py",
+                "tests/e2e/test_study_classroom.py", "tests/e2e/test_program_checkout.py",
             ], PORTAL)
     except (OSError, ValueError, KeyError, SyntaxError, subprocess.CalledProcessError) as error:
         print(f"FAIL {error}", file=sys.stderr)

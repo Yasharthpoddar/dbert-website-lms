@@ -29,6 +29,22 @@ const indexable = ['/', ...routes.filter((r) => !noindex.has(r))];
 const linksFrom = new Map();
 const linkedTo = new Map();
 const allHrefs = new Set();
+const dead = [];
+const origin = new URL(BASE).origin;
+
+// Follow redirects within this build only. An LMS handoff is the end of a local check.
+async function fetchInternal(path, method = 'GET') {
+  let url = new URL(BASE + path);
+  for (let hop = 0; hop < 10; hop++) {
+    const response = await fetch(url, { method, redirect: 'manual' });
+    const location = response.headers.get('location');
+    if (!location || response.status < 300 || response.status >= 400) return response;
+    await response.body?.cancel();
+    url = new URL(location, url);
+    if (url.origin !== origin) return null;
+  }
+  throw new Error(`Too many redirects for ${path}`);
+}
 
 const normalise = (href) => {
   if (!href) return null;
@@ -39,9 +55,9 @@ const normalise = (href) => {
 };
 
 for (const route of indexable) {
-  const res = await fetch(BASE + route);
-  if (!res.ok) {
-    console.error(`  ! ${route} returned ${res.status}`);
+  const res = await fetchInternal(route);
+  if (!res?.ok) {
+    dead.push(`${route} returned ${res?.status ?? 'an external redirect'}`);
     continue;
   }
   const html = await res.text();
@@ -75,11 +91,10 @@ const thin = [...linksFrom.entries()]
   .filter(([, out]) => out.size < MIN_OUTLINKS)
   .map(([r, out]) => `${r} (${out.size})`);
 
-const dead = [];
 for (const href of allHrefs) {
   if (indexable.includes(href)) continue;
-  const res = await fetch(BASE + href, { method: 'HEAD' });
-  if (res.status === 404) dead.push(`${href}  ← linked from ${[...linkedTo.get(href)].join(', ')}`);
+  const res = await fetchInternal(href, 'HEAD');
+  if (res && !res.ok) dead.push(`${href} (${res.status}) ← linked from ${[...linkedTo.get(href)].join(', ')}`);
 }
 
 console.log(`crawled ${indexable.length} indexable routes\n`);
