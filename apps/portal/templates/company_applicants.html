@@ -113,14 +113,14 @@
         <form method="post" action="{{ url_for('company_application_interview', app_id=a.id) }}">
           {{ csrf_field() }}
           {% if a.status not in ['Hired', 'Rejected'] %}
-          <label>Interview time (IST)
-            <input type="datetime-local" name="start" value="{{ a.employer_interview_form }}" required>
+          <label for="interview-start-{{ a.id }}">Interview time (IST)
+            <input type="datetime-local" id="interview-start-{{ a.id }}" name="start" value="{{ a.employer_interview_form }}" required>
           </label>
-          <label>HTTPS meeting link (optional)
-            <input type="url" name="link" maxlength="500" value="{{ a.employer_interview_link or '' }}">
+          <label for="interview-link-{{ a.id }}">HTTPS meeting link (optional)
+            <input type="url" id="interview-link-{{ a.id }}" name="link" maxlength="500" value="{{ a.employer_interview_link or '' }}">
           </label>
-          <label>Instructions for the applicant (optional)
-            <textarea name="note" rows="2" maxlength="1000">{{ a.employer_interview_note or '' }}</textarea>
+          <label for="interview-note-{{ a.id }}">Instructions for the applicant (optional)
+            <textarea id="interview-note-{{ a.id }}" name="note" rows="2" maxlength="1000">{{ a.employer_interview_note or '' }}</textarea>
           </label>
           {% endif %}
           <div class="row-actions">

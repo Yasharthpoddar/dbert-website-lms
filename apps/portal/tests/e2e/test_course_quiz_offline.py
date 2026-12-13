@@ -4,13 +4,14 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from flask import Flask, render_template
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import expect
+from tests.browser_runtime import playwright_runtime
 
 
 PORTAL = Path(__file__).resolve().parents[2]
 
 
-def test_quiz_moves_one_question_and_restores_the_draft():
+def test_quiz_moves_one_question_and_restores_the_draft(request):
     app = Flask(__name__, template_folder=str(PORTAL / "templates"))
     origin = "https://course-quiz.test"
     quiz = "/courses/1/quiz/3"
@@ -49,7 +50,7 @@ def test_quiz_moves_one_question_and_restores_the_draft():
         else:
             route.fulfill(status=404)
 
-    with sync_playwright() as playwright:
+    with playwright_runtime(request) as playwright:
         browser = playwright.chromium.launch(headless=True, args=["--host-resolver-rules=MAP * ~NOTFOUND"])
         page = browser.new_page(service_workers="block")
         page.route("**/*", handle)

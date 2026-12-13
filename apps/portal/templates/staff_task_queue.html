@@ -31,7 +31,7 @@
                 </div>
             </div>
             <div style="display: flex; gap: 0.5rem; align-items: center;">
-                <input type="password" id="geminiKeyInput" placeholder="Enter GEMINI_API_KEY..." style="background: rgba(0,0,0,0.4); border: 1px solid #475569; border-radius: 8px; padding: 0.4rem 0.75rem; color: #fff; font-size: 0.8rem; width: 220px;">
+                <input type="password" id="geminiKeyInput" aria-label="Gemini API key" placeholder="Enter GEMINI_API_KEY..." style="background: rgba(0,0,0,0.4); border: 1px solid #475569; border-radius: 8px; padding: 0.4rem 0.75rem; color: #fff; font-size: 0.8rem; width: 220px;">
                 <button type="button" data-act-click="saveGeminiKey" style="background: #4F46E5; color: #fff; border: none; border-radius: 8px; padding: 0.4rem 0.85rem; font-size: 0.8rem; font-weight: bold; cursor: pointer;">Save &amp; Test Key</button>
             </div>
         </div>
@@ -92,16 +92,16 @@
 
         <form method="get" action="{{ url_for('staff_task_queue') }}" class="task-queue-filters" aria-label="Filter submissions">
             <input type="hidden" name="status" value="{{ queue.status }}">
-            <label class="task-queue-field">Domain
-                <select name="domain" class="form-control">
+            <label class="task-queue-field" for="queue-domain">Domain
+                <select id="queue-domain" name="domain" class="form-control">
                     <option value="">All domains</option>
                     {% for domain in queue.domains %}
                         <option value="{{ domain }}" {% if domain == queue.domain %}selected{% endif %}>{{ domain }}</option>
                     {% endfor %}
                 </select>
             </label>
-            <label class="task-queue-field">{% if queue.status == 'pending' %}Waiting for at least{% else %}Submitted at least{% endif %}
-                <select name="age" class="form-control">
+            <label class="task-queue-field" for="queue-age">{% if queue.status == 'pending' %}Waiting for at least{% else %}Submitted at least{% endif %}
+                <select id="queue-age" name="age" class="form-control">
                     {% for value, label in queue.age_options %}
                         <option value="{{ value }}" {% if value == queue.age %}selected{% endif %}>{{ label }}</option>
                     {% endfor %}

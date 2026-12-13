@@ -151,8 +151,18 @@ class TestDomainFunnelResolution(unittest.TestCase):
 
         # Check fallback domain selection modal exists
         self.assertIn('id="domainSelectionModal"', content)
-        self.assertIn("confirmDomainSelection('Data Analyst')", content)
-        self.assertIn("confirmDomainSelection('AI Agent Development')", content)
+        # The CSP-safe picker binds click handlers to data attributes.
+        from bs4 import BeautifulSoup
+        choices = BeautifulSoup(content, "html.parser").select(
+            "#domainSelectionModal #domainGridOptions button.domain-pick-btn"
+        )
+        domains = [button["data-domain"] for button in choices]
+        for name in ("Data Analyst", "AI Agent Development"):
+            self.assertEqual(domains.count(name), 1)
+        self.assertTrue(all(not button.has_attr("onclick") for button in choices))
+        self.assertIn("document.querySelectorAll('#domainGridOptions .domain-pick-btn')", content)
+        self.assertIn("const domain = btn.getAttribute('data-domain')", content)
+        self.assertIn("if (domain) confirmDomainSelection(domain)", content)
         self.assertIn("showDomainSelectionModal", content)
 
     def test_select_domain_api(self):

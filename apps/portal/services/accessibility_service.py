@@ -28,7 +28,7 @@ STANDARD_VIEWPORTS = SUPPORTED_VIEWPORTS
 CRITICAL_WORKFLOWS: Dict[str, List[str]] = {
     "signup": ["index.html", "company_signup.html"],
     "login": ["index.html", "company_login.html", "admin_login.html", "reset_password.html"],
-    "portal": ["portal.html", "portal_ledger.html"],
+    "portal": ["portal.html", "coins_ledger.html"],
     "courses": ["courses_catalog.html", "course_detail.html", "course_learn.html", "course_pay.html", "course_quiz.html", "course_submit_project.html"],
     "tasks": ["tasks_list.html", "staff_task_queue.html"],
     "applications": ["post_listings.html", "post_detail.html", "company_applicants.html", "admin_job_applications.html"],

@@ -6657,11 +6657,11 @@ body #ovSelected .sel-quote-title {
       </p>
       <div class="form-grid" style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:16px;">
         <div style="grid-column:1/-1;">
-          <label style="display:block; font-size:11px; font-weight:700; color:#E2E8F0; margin-bottom:6px; text-transform:uppercase;">College / University *</label>
+          <label for="ap_college" style="display:block; font-size:11px; font-weight:700; color:#E2E8F0; margin-bottom:6px; text-transform:uppercase;">College / University *</label>
           <input type="text" id="ap_college" class="field-input" placeholder="e.g. VIT, IIT, Delhi University, Anna University" style="width:100%; box-sizing:border-box; background:#1E293B; border:1px solid #334155; color:#F8FAFC; padding:10px 14px; border-radius:8px; font-size:13.5px;" />
         </div>
         <div style="grid-column:1/-1;">
-          <label style="display:block; font-size:11px; font-weight:700; color:#E2E8F0; margin-bottom:6px; text-transform:uppercase;">Preferred Domain Track *</label>
+          <label for="ap_domain" style="display:block; font-size:11px; font-weight:700; color:#E2E8F0; margin-bottom:6px; text-transform:uppercase;">Preferred Domain Track *</label>
           <select id="ap_domain" class="field-select" style="width:100%; box-sizing:border-box; background:#1E293B; border:1px solid #334155; color:#F8FAFC; padding:10px 14px; border-radius:8px; font-size:13.5px;">
             <option value="AI Agent Development">AI Agent Development</option>
             <option value="Data Analyst">Data Analyst</option>
@@ -6675,25 +6675,25 @@ body #ovSelected .sel-quote-title {
           </select>
         </div>
         <div>
-          <label style="display:block; font-size:11px; font-weight:700; color:#E2E8F0; margin-bottom:6px; text-transform:uppercase;">City *</label>
+          <label for="ap_city" style="display:block; font-size:11px; font-weight:700; color:#E2E8F0; margin-bottom:6px; text-transform:uppercase;">City *</label>
           <select id="ap_city" class="field-select" style="width:100%; box-sizing:border-box; background:#1E293B; border:1px solid #334155; color:#F8FAFC; padding:10px 14px; border-radius:8px; font-size:13.5px;">
             <option value="Delhi">Delhi</option><option value="Bengaluru">Bengaluru</option><option value="Hyderabad">Hyderabad</option><option value="Mumbai">Mumbai</option><option value="Pune">Pune</option><option value="Chennai">Chennai</option><option value="Kolkata">Kolkata</option><option value="Noida">Noida</option><option value="Jaipur">Jaipur</option><option value="Ahmedabad">Ahmedabad</option><option value="Lucknow">Lucknow</option><option value="Other">Other</option>
           </select>
         </div>
         <div>
-          <label style="display:block; font-size:11px; font-weight:700; color:#E2E8F0; margin-bottom:6px; text-transform:uppercase;">Course / Degree *</label>
+          <label for="ap_course" style="display:block; font-size:11px; font-weight:700; color:#E2E8F0; margin-bottom:6px; text-transform:uppercase;">Course / Degree *</label>
           <select id="ap_course" class="field-select" style="width:100%; box-sizing:border-box; background:#1E293B; border:1px solid #334155; color:#F8FAFC; padding:10px 14px; border-radius:8px; font-size:13.5px;">
             <option value="B.Tech">B.Tech</option><option value="B.E.">B.E.</option><option value="BCA">BCA</option><option value="B.Sc">B.Sc</option><option value="M.Tech">M.Tech</option><option value="MCA">MCA</option><option value="M.Sc">M.Sc</option><option value="MBA">MBA</option><option value="Diploma">Diploma</option><option value="Other">Other</option>
           </select>
         </div>
         <div>
-          <label style="display:block; font-size:11px; font-weight:700; color:#E2E8F0; margin-bottom:6px; text-transform:uppercase;">Semester *</label>
+          <label for="ap_semester" style="display:block; font-size:11px; font-weight:700; color:#E2E8F0; margin-bottom:6px; text-transform:uppercase;">Semester *</label>
           <select id="ap_semester" class="field-select" style="width:100%; box-sizing:border-box; background:#1E293B; border:1px solid #334155; color:#F8FAFC; padding:10px 14px; border-radius:8px; font-size:13.5px;">
             <option value="1st Semester">1st Semester</option><option value="2nd Semester">2nd Semester</option><option value="3rd Semester">3rd Semester</option><option value="4th Semester">4th Semester</option><option value="5th Semester">5th Semester</option><option value="6th Semester" selected>6th Semester</option><option value="7th Semester">7th Semester</option><option value="8th Semester">8th Semester</option><option value="Graduate">Graduate</option>
           </select>
         </div>
         <div>
-          <label style="display:block; font-size:11px; font-weight:700; color:#E2E8F0; margin-bottom:6px; text-transform:uppercase;">Year of Passing *</label>
+          <label for="ap_year" style="display:block; font-size:11px; font-weight:700; color:#E2E8F0; margin-bottom:6px; text-transform:uppercase;">Year of Passing *</label>
           <select id="ap_year" class="field-select" style="width:100%; box-sizing:border-box; background:#1E293B; border:1px solid #334155; color:#F8FAFC; padding:10px 14px; border-radius:8px; font-size:13.5px;">
             <option value="2025">2025</option><option value="2026" selected>2026</option><option value="2027">2027</option><option value="2028">2028</option><option value="2029">2029</option><option value="2030">2030</option>
           </select>
@@ -6791,7 +6791,7 @@ body #ovSelected .sel-quote-title {
   </div>
 
   <!-- DBERT Sovereign Web Push Notification Modal Prompt -->
-  <div id="dbertPushPermissionModal" class="dbert-push-modal-overlay" style="display:none;">
+  <div id="dbertPushPermissionModal" class="dbert-push-modal-overlay" role="dialog" aria-modal="true" aria-label="Sprint and stipend notification settings" style="display:none;">
     <div class="dbert-push-modal-card">
       <!-- Mobile Drag Handle -->
       <div class="dbert-push-drag-handle"></div>

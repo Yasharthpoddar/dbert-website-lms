@@ -1,58 +1,55 @@
-import os
-import tempfile
-import pytest
-import threading
-from werkzeug.serving import make_server
-from playwright.sync_api import Page, expect
 import re
+import threading
 
-@pytest.fixture(scope="session")
-def e2e_db():
-    db_fd, db_path = tempfile.mkstemp(suffix=".db")
-    os.environ["DB_FILE"] = db_path
-    
+import pytest
+from playwright.sync_api import Page, expect
+from werkzeug.serving import make_server
+
+
+@pytest.fixture(scope="module")
+def live_server_url(local_portal_database):
     import app as app_module
-    app_module.DB_FILE = db_path
-    
+    from tests.conftest import seed_intern
+
     with app_module.app.app_context():
-        app_module.init_db()
-        # Seed test data
-        from tests.conftest import seed_intern
-        seed_intern(db_path, email="intern@example.com", password="Password123")
-        
-        # Seed admin user
-        import hashlib
+        intern_id = seed_intern(local_portal_database, email="intern@example.com", password="Password123")
         with app_module.get_db() as conn:
+            # A partially registered account must resume signup instead of entering the dashboard.
+            conn.execute(
+                """UPDATE intern_accounts
+                   SET signup_stage=3, email_verified=1, college='Example University',
+                       domain='AI Agent Development', course='B.Tech',
+                       application_id=(SELECT id FROM applications WHERE email=?)
+                   WHERE email=?""",
+                ("intern@example.com", "intern@example.com"),
+            )
+            # The course catalogue requires an existing learner key registration.
+            conn.execute(
+                "INSERT INTO user_api_keys (intern_id, encrypted_key, validated_at) VALUES (?, ?, ?)",
+                (intern_id, app_module._encrypt_gemini_key("synthetic-classroom-key"), app_module.now_str()),
+            )
             conn.execute(
                 "INSERT INTO staff_accounts (name, email, password_hash, is_active) VALUES (?, ?, ?, 1)",
-                ("Admin", "admin@example.com", app_module.set_password_hash("Admin123"))
+                ("Admin", "admin@example.com", app_module.set_password_hash("Admin123")),
             )
             conn.commit()
-            
-    yield db_path
-    
-    os.close(db_fd)
-    try:
-        os.unlink(db_path)
-    except OSError:
-        pass
 
-@pytest.fixture(scope="session")
-def live_server_url(e2e_db):
-    import app as app_module
-    app_module.app.config["TESTING"] = True
-    app_module.app.config["WTF_CSRF_ENABLED"] = False
-    
-    # We use a different port from a11y tests to avoid collisions if running concurrently
-    server = make_server("127.0.0.1", 8998, app_module.app)
-    thread = threading.Thread(target=server.serve_forever)
-    thread.daemon = True
+    server = make_server("127.0.0.1", 0, app_module.app)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    
-    yield "http://127.0.0.1:8998"
-    
-    server.shutdown()
-    thread.join()
+    try:
+        yield f"http://127.0.0.1:{server.server_port}"
+    finally:
+        server.shutdown()
+        thread.join()
+        server.server_close()
+
+
+@pytest.fixture(autouse=True)
+def local_browser_requests(page, live_server_url):
+    page.route("**/*", lambda route: route.continue_()
+               if route.request.url.startswith(live_server_url + "/") else route.abort())
+
 
 def test_intern_auth_workflow(page: Page, live_server_url):
     # 1. Go to homepage
@@ -78,23 +75,29 @@ def test_intern_auth_workflow(page: Page, live_server_url):
     page.fill("#si_password", "Password123")
     page.click("#signinBtn")
     
-    # Should redirect to portal — verify sidebar nav is rendered (always visible regardless of intern status)
-    expect(page.locator(".sidebar-nav")).to_be_visible()
-    expect(page.locator(".sidebar-nav")).to_contain_text("Overview")
-    
+    # The unified portal opens the profile tab and keeps the dashboard in its sidebar.
+    expect(page).to_have_url(live_server_url + "/portal?tab=editprofile")
+    navigation = page.locator("#appSidebar nav")
+    expect(navigation).to_be_visible()
+    dashboard = navigation.get_by_role("link", name="Learning Dashboard", exact=True)
+    expect(dashboard).to_be_visible()
+    expect(dashboard).to_have_attribute("href", "/portal")
+
     # 5. Navigate to courses
-    page.click("text=Full Courses Catalog")
-    page.wait_for_url(live_server_url + "/courses")
+    catalogue = navigation.get_by_role("link", name="Course Catalog & Labs", exact=True)
+    expect(catalogue).to_have_attribute("href", "/courses")
+    catalogue.click()
+    expect(page).to_have_url(live_server_url + "/courses")
     expect(page.locator("h1")).to_contain_text("Guided Learning")
-    
-    # 6. Logout
+
+    # 6. Sign out and verify that the server rejects another protected request.
     page.goto(live_server_url + "/portal")
-    page.click("button.btn-logout-sb")
-    page.wait_for_url(re.compile(r".*"))
-    
-    # Ensure session is cleared by trying to go to /portal
+    page.locator("#appSidebar").get_by_role("button", name="Logout").click()
+    expect(page).to_have_url(live_server_url + "/")
     page.goto(live_server_url + "/portal")
-    page.wait_for_url(re.compile(r"/?login=1|/"))
+    expect(page).to_have_url(live_server_url + "/#signin")
+    expect(page.locator("#authOverlay")).to_be_visible()
+
 
 def test_admin_auth_workflow(page: Page, live_server_url):
     page.goto(live_server_url + "/admin/login")

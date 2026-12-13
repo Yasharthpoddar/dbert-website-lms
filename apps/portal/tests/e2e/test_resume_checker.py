@@ -9,7 +9,8 @@ from urllib.parse import urlsplit
 
 import pytest
 from flask import Flask, render_template
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import expect
+from tests.browser_runtime import playwright_runtime
 
 
 PORTAL = Path(__file__).resolve().parents[2]
@@ -22,8 +23,8 @@ REVISION_TEXT = "Built and tested a synthetic inventory app with REST and Postgr
 
 
 @pytest.fixture(scope="module")
-def chromium():
-    with sync_playwright() as playwright:
+def chromium(request):
+    with playwright_runtime(request) as playwright:
         browser = playwright.chromium.launch(
             headless=True,
             args=["--host-resolver-rules=MAP * ~NOTFOUND"],

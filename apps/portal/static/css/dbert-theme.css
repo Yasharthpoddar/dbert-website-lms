@@ -1675,7 +1675,7 @@ body.portal .lb-toggle.active{border-color:#000000; color:#000000 !important; ba
     /* HERO (IMAGE 2 TWO-COLUMN MODERN LAYOUT) */
     body.home .hero{max-width:1200px;margin:0 auto;padding:48px 24px 54px;display:grid;grid-template-columns:1.15fr 0.85fr;align-items:center;gap:48px;position:relative;z-index:1;}
     body.home .hero-content{display:flex;flex-direction:column;align-items:flex-start;}
-    body.home .hero-badge{display:inline-flex;align-items:center;gap:8px;background:#DCFCE7;border:1px solid #BBF7D0;color:#15803D;font-size:11px;font-weight:700;letter-spacing:0.6px;padding:6px 14px;border-radius:999px;margin-bottom:20px;text-transform:uppercase;}
+    body.home .hero-badge{display:inline-flex;align-items:center;gap:8px;background:#DCFCE7;border:1px solid #BBF7D0;color:#166534;font-size:11px;font-weight:700;letter-spacing:0.6px;padding:6px 14px;border-radius:999px;margin-bottom:20px;text-transform:uppercase;}
     body.home .badge-dot{width:7px;height:7px;border-radius:50%;background:#16A34A;flex-shrink:0;}
     body.home .hero h1{color:#0F172A;font-size:clamp(34px,4.5vw,52px);line-height:1.15;font-weight:900;letter-spacing:-1px;margin-bottom:16px;font-family:var(--f-display);}
     body.home .hero h1 span.highlight{color:#2563EB;display:inline-block;}
@@ -5595,7 +5595,7 @@ html, body {
   padding: 2px 7px;
   border-radius: 6px;
   background: rgba(148, 163, 184, 0.15);
-  color: #64748b;
+  color: #475569;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -5607,7 +5607,7 @@ html, body {
 }
 .nav-item-locked:hover .nav-lock-pill {
   background: rgba(239, 68, 68, 0.15);
-  color: #ef4444;
+  color: #991b1b;
 }
 .nav-badge-pulse {
   animation: badgePulse 2s infinite ease-in-out;

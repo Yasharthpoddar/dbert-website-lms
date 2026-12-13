@@ -220,7 +220,7 @@
 
     <!-- Filters & Search -->
     <div class="filter-bar">
-      <input type="text" id="appSearch" class="search-box" placeholder="Search by candidate, company, or role..." 
+      <input type="text" id="appSearch" aria-label="Search by candidate, company, or role" class="search-box" placeholder="Search by candidate, company, or role..."
              data-act-input="filterTable" data-act-keyup="filterTable">
       <div class="tab-filters">
         <button type="button" class="tab-btn active" data-status="ALL" data-act-click="filterStatus" data-arg-click='["ALL"]'>All ({{ applications|length }})</button>

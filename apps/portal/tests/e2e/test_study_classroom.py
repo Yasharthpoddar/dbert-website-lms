@@ -5,7 +5,8 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from flask import Flask, render_template
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import expect
+from tests.browser_runtime import playwright_runtime
 
 
 PORTAL = Path(__file__).resolve().parents[2]
@@ -33,8 +34,8 @@ QUESTION = "What happens after filtering?"
 
 
 @pytest.fixture(scope="module")
-def browser():
-    with sync_playwright() as playwright:
+def browser(request):
+    with playwright_runtime(request) as playwright:
         active = playwright.chromium.launch(headless=True, args=["--host-resolver-rules=MAP * ~NOTFOUND"])
         yield active
         active.close()

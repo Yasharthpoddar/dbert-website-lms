@@ -24,7 +24,7 @@ import sys
 import re
 from pathlib import Path
 import pytest
-from playwright.sync_api import sync_playwright
+from tests.browser_runtime import playwright_runtime
 
 portal_dir = Path(__file__).resolve().parent.parent
 if str(portal_dir) not in sys.path:
@@ -64,10 +64,11 @@ def setup_browser_routes(page, html, endpoint="/"):
 
 
 @pytest.fixture(scope="module")
-def browser_context():
-    with sync_playwright() as p:
+def browser_context(request):
+    with playwright_runtime(request) as p:
         browser = p.chromium.launch(headless=True)
-        context = browser.new_context()
+        context = browser.new_context(service_workers="block")
+        context.route("**/*", lambda route: route.abort())
         yield context
         context.close()
         browser.close()
@@ -383,6 +384,12 @@ class TestCSPActionDelegationResolution:
         contexts = {
             "account_gemini_key.html": {"fallback_used": False, "fallback_limit": 100, "masked_key": "AIza***", "configured": True},
             "admin_cohorts.html": {"counts": {"active": 1, "completed": 0}, "cohorts": []},
+            "admin_job_applications.html": {"status_counts": {"Pending": 0}, "statuses": ["Pending"], "applications": []},
+            "admin_stipend_funnel.html": {
+                "stats": {"total_candidates": 0, "articles_published": 0, "credentials_verified": 0,
+                          "github_linked": 0, "linkedin_verified": 0},
+                "candidates": [],
+            },
             "admin_integrity_dashboard.html": {
                 "metrics": {
                     "users": {"total_users": 10, "total_interns": 8, "total_companies": 2},
@@ -409,7 +416,11 @@ class TestCSPActionDelegationResolution:
             "company_applicants.html": {"apps": [], "stats": {}, "company": {"id": 1, "name": "Co"}, "post": {"id": 1}, "pending_certs_status": "pending_certs"},
             "course_learn.html": {"enrollment": {"id": 1, "status": "active"}, "course": {"id": 1, "title": "AI Course"}, "chapter": {"id": 1, "title": "Ch 1"}, "subtopics": []},
             "course_pay.html": {"course": {"id": 1, "title": "AI Course", "price_inr": 4999, "price": 4999, "domain": "AI"}, "user": {"email": "test@dbert.in", "name": "Test"}},
-            "course_quiz.html": {"chapter": {"id": 1, "title": "Ch 1", "quiz_json": "[]"}, "course": {"id": 1, "title": "AI"}},
+            "course_quiz.html": {
+                "chapter": {"id": 1, "title": "Ch 1", "quiz_json": "[]"}, "course": {"id": 1, "title": "AI"},
+                "day_number": 1, "attempt_key": "a" * 32, "elapsed_seconds": 0,
+                "questions": [{"id": 1, "question": "Question 1", "options": ["A", "B"]}],
+            },
             "cv_editor.html": {"form": {"experience": [], "education": []}, "cv": {}},
             "mentor_availability.html": {"staff": {"id": 1, "name": "Mentor"}, "slots": []},
             "messages_inbox.html": {"actor": {"role": "intern", "id": 1}, "threads": []},
@@ -417,7 +428,15 @@ class TestCSPActionDelegationResolution:
             "program.html": {"paid_amount": 1999, "program_name": "fellowship", "SITE_ORIGIN": "https://lms.dbert.in"},
             "scraped_internship_detail.html": {"job": {"id": 1, "title": "Software Intern", "company_name": "Google", "domain": "AI", "location": "Remote", "URL": "https://example.com"}},
             "staff_project_queue.html": {"staff": {"id": 1, "name": "Staff"}, "submissions": []},
-            "staff_task_queue.html": {"staff": {"id": 1, "name": "Staff"}, "tasks": []},
+            "staff_task_queue.html": {
+                "staff": {"id": 1, "name": "Staff"}, "tasks": [], "submissions": [],
+                "queue": {"status": "pending", "page_count": 1, "pending_count": 0, "total": 0,
+                          "age_options": [], "status_options": [], "domains": []},
+            },
+            "stipend_tasks.html": {
+                "ver_info": {"verified": False, "is_provisional": False},
+                "comp_info": {"is_completed": False, "days_remaining": 30},
+            },
             "post_detail.html": {
                 "is_intern": True, "is_logged_in": True, "already_applied": False,
                 "post": {"id": 1, "title": "AI Intern", "company_name": "Test Co", "domain": "AI", "post_type": "internship"},

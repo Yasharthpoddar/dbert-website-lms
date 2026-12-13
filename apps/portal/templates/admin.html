@@ -652,9 +652,9 @@
       <div class="glass-card" style="margin-bottom:18px;">
         <h3 style="margin-bottom:12px;"><i class="fas fa-filter" style="margin-right:6px;"></i>Segregate Interns by Institution, University &amp; City</h3>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-bottom:12px;">
-          <input type="text" id="instFilterCollege" class="search-input" placeholder="Filter by Institution..." style="width:100%;padding:8px 12px;border-radius:8px;border:1px solid var(--border);background:rgba(255,255,255,.04);color:#fff;"/>
-          <input type="text" id="instFilterUniv" class="search-input" placeholder="Filter by Affiliated University..." style="width:100%;padding:8px 12px;border-radius:8px;border:1px solid var(--border);background:rgba(255,255,255,.04);color:#fff;"/>
-          <input type="text" id="instFilterCity" class="search-input" placeholder="Filter by City..." style="width:100%;padding:8px 12px;border-radius:8px;border:1px solid var(--border);background:rgba(255,255,255,.04);color:#fff;"/>
+          <input type="text" id="instFilterCollege" aria-label="Filter by institution" class="search-input" placeholder="Filter by Institution..." style="width:100%;padding:8px 12px;border-radius:8px;border:1px solid var(--border);background:rgba(255,255,255,.04);color:#fff;"/>
+          <input type="text" id="instFilterUniv" aria-label="Filter by affiliated university" class="search-input" placeholder="Filter by Affiliated University..." style="width:100%;padding:8px 12px;border-radius:8px;border:1px solid var(--border);background:rgba(255,255,255,.04);color:#fff;"/>
+          <input type="text" id="instFilterCity" aria-label="Filter by city" class="search-input" placeholder="Filter by City..." style="width:100%;padding:8px 12px;border-radius:8px;border:1px solid var(--border);background:rgba(255,255,255,.04);color:#fff;"/>
           <button class="btn-sm gold" onclick="loadInstitutionsTab()"><i class="fas fa-search"></i> Apply Filters</button>
         </div>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-bottom:16px;" id="instSummaryCards"></div>
