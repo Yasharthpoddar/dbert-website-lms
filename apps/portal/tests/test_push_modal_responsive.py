@@ -4,11 +4,11 @@ Tests the mobile-responsive bottom sheet transformation, high-contrast hardening
 iOS Safari PWA guidance state, and safe-area insets for the DBERT push modal.
 """
 import re
-import pytest
+from pathlib import Path
+
 
 def test_push_modal_responsive_transformation_and_ios_state():
-    with open('apps/portal/templates/portal.html', encoding='utf-8') as f:
-        html = f.read()
+    html = (Path(__file__).resolve().parents[1] / "templates" / "portal.html").read_text(encoding="utf-8")
 
     # 1. Verify Mobile Bottom-Sheet CSS media query
     assert '@media (max-width: 768px)' in html

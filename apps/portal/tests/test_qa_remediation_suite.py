@@ -78,7 +78,12 @@ class TestQARemediationSuite(unittest.TestCase):
             # Check that event is marked as PROCESSING in DB
             row = conn.execute("SELECT status, locked_by FROM event_outbox WHERE id=?", (ev_id,)).fetchone()
             self.assertEqual(row["status"], STATUS_PROCESSING)
-            self.assertEqual(row["locked_by"], "worker_alpha")
+            lease = next(event["locked_by"] for event in batch_w1 if event["id"] == ev_id)
+            self.assertEqual(row["locked_by"], lease)
+            worker, token = lease.split(":")
+            self.assertEqual(worker, "worker_alpha")
+            self.assertEqual(uuid.UUID(hex=token).version, 4)
+            self.assertFalse(mark_event_sent(conn, ev_id, lease_token=worker))
 
             # Worker 2 attempts to claim batch concurrently
             batch_w2 = claim_outbox_batch(conn, worker_id="worker_beta", limit=10, lease_seconds=120)
@@ -100,8 +105,12 @@ class TestQARemediationSuite(unittest.TestCase):
             self.assertEqual(row_after["status"], STATUS_RETRYING)
             self.assertIsNone(row_after["locked_by"])
 
-            # Clean up
-            mark_event_sent(conn, ev_id)
+            # The same worker can reacquire the row, but its stale lease cannot deliver it.
+            recovered = claim_outbox_batch(conn, worker_id="worker_alpha", limit=10)
+            new_lease = next(event["locked_by"] for event in recovered if event["id"] == ev_id)
+            self.assertNotEqual(lease, new_lease)
+            self.assertFalse(mark_event_sent(conn, ev_id, lease_token=lease))
+            self.assertTrue(mark_event_sent(conn, ev_id, lease_token=new_lease))
             conn.commit()
 
     # =========================================================================
@@ -264,7 +273,7 @@ class TestQARemediationSuite(unittest.TestCase):
 
         # Stage 3: SELECTED
         action_s3 = build_intern_next_action({"stage_num": 3, "domain": "Full Stack Development"})
-        self.assertIn("Appointment Extended", action_s3["heading"])
+        self.assertIn("Selected for the Internship", action_s3["heading"])
         self.assertEqual(action_s3["primary_cta_url"], "/portal/offer")
 
         # Stage 5: CONFIRMED (Verified fellow)
@@ -273,7 +282,15 @@ class TestQARemediationSuite(unittest.TestCase):
             "domain": "Full Stack Development",
             "has_paid_balance": True
         })
-        self.assertIn("Active Engineering Incubation Fellow", action_s5["heading"])
+        # Confirmed fellows are sent directly to their first incomplete milestone.
+        self.assertIn("Link Verified LinkedIn Profile", action_s5["heading"])
+        self.assertEqual(action_s5["primary_cta_url"], "/account")
+        complete = build_intern_next_action(
+            {"stage_num": 5, "has_paid_balance": True},
+            sprint_ctx=dict(g1_linkedin=True, g2_article=True, g3_verified=True, g4_github=True),
+        )
+        self.assertIn("Milestone Stipend Ready for Release", complete["heading"])
+        self.assertEqual(complete["primary_cta_url"], "/tasks")
 
     # =========================================================================
     # 9. OFFER LETTER TEMPLATE EXCLUSIVITY (UX-005, DBQ-0418)

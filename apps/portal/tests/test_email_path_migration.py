@@ -27,11 +27,19 @@ def test_cpanel_api_is_fallback_transport_in_send_async(monkeypatch):
 
 
 def test_smtp_is_dispatched_when_configured(monkeypatch):
+    from threading import Event
+    from services.delivery_service import get_delivery_service
+
     monkeypatch.setenv("EMAIL_PROVIDER", "smtp")
-    with patch("app._smtp_send_raw") as mock_smtp_send:
+    delivered = Event()
+    # Direct SMTP is the failover transport for an unavailable delivery pool.
+    with patch.object(get_delivery_service(), "send_email", side_effect=TimeoutError) as pool, \
+         patch("app._smtp_send_raw", side_effect=lambda *args: delivered.set()) as mock_smtp_send:
         send_email_async("user@test.dbert.in", "Test SMTP", "<p>Body</p>")
-        time.sleep(0.1)
-        assert mock_smtp_send.called
+        assert delivered.wait(timeout=3)
+        pool.assert_called_once()
+        mock_smtp_send.assert_called_once()
+        assert mock_smtp_send.call_args.args[1] == "user@test.dbert.in"
 
 
 def test_dummy_email_domains_intercepted_before_transport():

@@ -4,11 +4,11 @@ Tests the Web Push Notification blocked state detection, unblocking guidance,
 dashboard alert banner, and CSP nonce compliance in portal.html.
 """
 import re
-import pytest
+from pathlib import Path
+
 
 def test_push_notification_modal_and_banner_markup():
-    with open('apps/portal/templates/portal.html', encoding='utf-8') as f:
-        html = f.read()
+    html = (Path(__file__).resolve().parents[1] / "templates" / "portal.html").read_text(encoding="utf-8")
 
     # 1. Verify dashboard blocked alert banner is present
     assert 'id="pushBlockedBanner"' in html, "pushBlockedBanner must exist in portal.html"

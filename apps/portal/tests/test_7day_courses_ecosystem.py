@@ -11,9 +11,19 @@ Validates:
 """
 
 import json
+import runpy
+from pathlib import Path
+
 import pytest
 from app import app, get_db, VALID_DOMAINS, auto_enroll_intern_in_domain_courses
 from config.courses_7day_catalog import ALL_9_DOMAIN_COURSES
+
+
+@pytest.fixture(scope="module", autouse=True)
+def seed_domain_courses(local_portal_database):
+    """Use the same seven-day curriculum importer as a fresh installation."""
+    script = Path(__file__).resolve().parents[3] / "scripts" / "seed_all_9_domains_7day_courses.py"
+    assert runpy.run_path(str(script))["seed_all_courses"]()
 
 
 @pytest.fixture

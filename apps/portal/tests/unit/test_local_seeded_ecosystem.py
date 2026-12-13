@@ -5,6 +5,9 @@ from werkzeug.security import check_password_hash
 TEST_PASSWORD = "TestPass123!"
 
 
+pytestmark = pytest.mark.usefixtures("local_seeded_portal")
+
+
 @pytest.fixture
 def client():
     app.config["TESTING"] = True
@@ -144,7 +147,9 @@ def test_bounty_tasks_page_and_sidebar_links(client):
     
     # Verify sidebar additions
     assert "Cohort Leaderboard" in html
-    assert "My Certificates" in html
+    from bs4 import BeautifulSoup
+    certificate_link = BeautifulSoup(html, "html.parser").select_one('a[href="/certificates"]')
+    assert certificate_link.get_text(strip=True) == "Verified Credentials"
     assert 'href="/leaderboard"' in html
     assert 'href="/certificates"' in html
     
@@ -236,7 +241,8 @@ def test_intern_ambassador_withdraw_get_and_post(client):
     # 1. Unauthenticated GET redirects to /#signin
     r_unauth = client.get("/intern/ambassador/withdraw")
     assert r_unauth.status_code == 302
-    assert "/#signin" in r_unauth.headers.get("Location")
+    assert r_unauth.headers["Location"] == "/intern/login"
+    assert client.get(r_unauth.headers["Location"]).headers["Location"] == "/#signin"
 
     # 2. Authenticated GET redirects to /ambassador#withdraw
     client.get("/dev/impersonate?email=stipend_wallet@dbert.test&target=/portal")
