@@ -46,7 +46,7 @@ jobs:
         run: >-
           python -m pytest -q
           tests/test_delivery_service.py::test_rfc8058_unsubscribe_route_get_and_post
-          tests/test_mailer_architecture.py
+          tests/test_mailer_architecture.py tests/test_email_path_migration.py
           tests/test_program_pricing_and_syllabi.py
           tests/test_payment_razorpay.py tests/test_manual_program_payment.py
       - name: Lint, type-check and build website

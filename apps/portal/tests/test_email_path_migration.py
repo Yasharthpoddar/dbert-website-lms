@@ -1,9 +1,7 @@
 """Static assertion and deliverability tests for Email Subsystem & SMTP Integration."""
 
-import os
-import time
-import pytest
-from unittest.mock import patch, MagicMock
+from threading import Event
+from unittest.mock import patch
 
 from app import (
     send_email_async,
@@ -20,32 +18,44 @@ from app import (
 
 def test_cpanel_api_is_fallback_transport_in_send_async(monkeypatch):
     monkeypatch.setenv("EMAIL_PROVIDER", "cpanel_api")
-    with patch("app._cpanel_api_send") as mock_cpanel_send:
-        send_email_async("user@test.dbert.in", "Test Subject", "<p>Body</p>")
-        time.sleep(0.1)
-        assert mock_cpanel_send.called
+    delivered = Event()
+    with patch("app._cpanel_api_send", side_effect=lambda *args: delivered.set()) as mock_cpanel_send, \
+         patch("app.EMAILS_ENABLED", True):
+        send_email_async("recipient@campus.local", "Test Subject", "<p>Body</p>")
+        assert delivered.wait(timeout=3)
+        mock_cpanel_send.assert_called_once()
+        assert mock_cpanel_send.call_args.args[1] == "recipient@campus.local"
 
 
 def test_smtp_is_dispatched_when_configured(monkeypatch):
-    from threading import Event
     from services.delivery_service import get_delivery_service
 
     monkeypatch.setenv("EMAIL_PROVIDER", "smtp")
     delivered = Event()
     # Direct SMTP is the failover transport for an unavailable delivery pool.
     with patch.object(get_delivery_service(), "send_email", side_effect=TimeoutError) as pool, \
-         patch("app._smtp_send_raw", side_effect=lambda *args: delivered.set()) as mock_smtp_send:
-        send_email_async("user@test.dbert.in", "Test SMTP", "<p>Body</p>")
+         patch("app._smtp_send_raw", side_effect=lambda *args: delivered.set()) as mock_smtp_send, \
+         patch("app.EMAILS_ENABLED", True):
+        send_email_async("recipient@campus.local", "Test SMTP", "<p>Body</p>")
         assert delivered.wait(timeout=3)
         pool.assert_called_once()
         mock_smtp_send.assert_called_once()
-        assert mock_smtp_send.call_args.args[1] == "user@test.dbert.in"
+        assert mock_smtp_send.call_args.args[1] == "recipient@campus.local"
+
+
+def test_disabled_delivery_never_starts_a_sender():
+    with patch("app.EMAILS_ENABLED", False), patch("app.threading.Thread") as thread, patch("app.get_db") as db:
+        send_email_async("recipient@campus.local", "Test Disabled", "<p>Body</p>")
+        thread.assert_not_called()
+        assert db.return_value.__enter__.return_value.execute.call_args.args[1][-1] == "SKIPPED"
 
 
 def test_dummy_email_domains_intercepted_before_transport():
-    with patch("app._smtp_send_raw") as mock_smtp_send, patch("app._cpanel_api_send") as mock_cpanel_send:
+    with patch("app._smtp_send_raw") as mock_smtp_send, patch("app._cpanel_api_send") as mock_cpanel_send, \
+         patch("app.EMAILS_ENABLED", True), patch("app.threading.Thread") as thread, patch("app.get_db") as db:
         send_email_async("candidate_delta@example.com", "Test Dummy", "<p>Body</p>")
-        time.sleep(0.1)
+        thread.assert_not_called()
+        assert db.return_value.__enter__.return_value.execute.call_args.args[1][-1] == "SKIPPED_DUMMY_DOMAIN"
         assert not mock_smtp_send.called
         assert not mock_cpanel_send.called
 
