@@ -39,6 +39,8 @@ jobs:
           echo "DATABASE_URL=" >> "$GITHUB_ENV"
           echo "EMAILS_ENABLED=false" >> "$GITHUB_ENV"
           echo "PYTHONPATH=$GITHUB_WORKSPACE/.github/offline" >> "$GITHUB_ENV"
+      - name: Verify Python network isolation before running application tests
+        run: python -B -m pytest -q .github/tests/test_offline_guard.py
       - name: Verify portal, payments, SEO and browser workflows
         run: python -B scripts/verify_offline.py --browser
       - name: Verify Flask mail, pricing, payment authorization and receipt handling
